@@ -1,15 +1,17 @@
 import "./styles.css";
-import { api, type Config, type Group, type TermStatus } from "./transport";
+import { api, type Config, type FileDrop, type Group, type TermStatus } from "./transport";
 import { Pane, setInputFilter, setLook } from "./pane";
 import { ChatView } from "./chat";
 import type { ChatState } from "./transport";
-import { claudeMark, icon, type IconName } from "./icons";
+import { claudeMark, icon, openaiMark, type IconName } from "./icons";
 import { applyTheme, fontCss, TERM_THEMES } from "./themes";
 import "@fontsource-variable/inter";
 import "@fontsource/jetbrains-mono/400.css";
+import "@fontsource/jetbrains-mono/500.css";
+import "@fontsource/jetbrains-mono/700.css";
 import { loadSettings, openSettings, settings } from "./settings";
 import { openOnboarding, setupTerms, shouldOnboard } from "./onboarding";
-import { accountById, accounts, initAccounts, rerenderFooter, setUsageListener, shortName } from "./accounts";
+import { accountById, accounts, initAccounts, rerenderFooter, setCommandOpener, setUsageListener, shortName } from "./accounts";
 import { bindPrsView, initPrs, prsConfigChanged, prsEnabled, render as renderPrs, totalCount, waitingCount } from "./prs";
 import type { Terminal } from "./transport";
 import { contextLevel, esc, fmtTokens, SHELLS, WAITING_LABEL } from "./labels";
@@ -103,12 +105,20 @@ function normalize() {
 async function newTerminal(groupId = activeGroupId(), split?: "row" | "col"): Promise<string | undefined> {
   if (!groupId) return;
   try {
-    const t = await api.termCreate(groupId);
+    const t = await api.termCreate(groupId, { cwd: cwdOfGroup(groupId) });
     placeTerminal(t, groupId, split);
     return t.id;
   } catch (e) {
     toast(`Erro ao criar terminal: ${e}`);
   }
+}
+
+/** Pasta atual do terminal ativo do grupo: a aba nova abre no mesmo lugar (sem ele, vale a pasta do grupo). */
+function cwdOfGroup(groupId: string): string | undefined {
+  const tab = layout.tabs.find((t) => t.id === layout.activeTab[groupId] && t.groupId === groupId);
+  const tid = tab && (layout.activePane[tab.id] ?? tab.panes[0]);
+  if (!tid) return;
+  return status[tid]?.path || cfg.terminals.find((t) => t.id === tid)?.cwd || undefined;
 }
 
 /** Coloca um terminal recém-criado no layout (nova aba ou split) e foca nele. */
@@ -306,6 +316,41 @@ async function paste() {
   if (text) p.term.paste(text);
 }
 
+// ---------- Arrastar e soltar arquivos ----------
+
+/** Como o Terminal do macOS cola um arquivo solto: especiais escapados com "\". */
+const shellPath = (p: string) => p.replace(/[^\w/.,:@%+=-]/g, "\\$&");
+
+let dropTarget: HTMLElement | null = null;
+function setDropTarget(el: HTMLElement | null) {
+  if (el === dropTarget) return;
+  dropTarget?.classList.remove("drop-target");
+  el?.classList.add("drop-target");
+  dropTarget = el;
+}
+const paneAt = (x: number, y: number) => document.elementFromPoint(x, y)?.closest<HTMLElement>(".pane") ?? null;
+
+/**
+ * Soltar um arquivo (ex.: a miniatura do print do macOS) num terminal cola o
+ * caminho, como no Terminal/iTerm: o Claude Code reconhece imagem e anexa.
+ * Em modo chat o caminho vai para o campo de mensagem.
+ */
+async function onFileDrop(e: FileDrop) {
+  if (e.type !== "drop") return setDropTarget(e.type === "over" ? paneAt(e.x, e.y) : null);
+  setDropTarget(null);
+  const id = paneAt(e.x, e.y)?.dataset.id ?? activePaneId();
+  const p = panes.get(id ?? "");
+  if (!p || !e.paths.length) return;
+  const paths = api.dropFiles ? await api.dropFiles(e.paths).catch(() => e.paths) : e.paths;
+  if (p.id !== activePaneId()) activateTerminal(p.id);
+  const chat = chatViews.get(p.id);
+  if (chat) chat.insertText(paths.join(" "));
+  else {
+    p.term.paste(paths.map(shellPath).join(" ") + " ");
+    p.term.focus();
+  }
+}
+
 // ---------- Atalhos ----------
 
 /** Retorna true se o atalho foi tratado (não vai para o terminal). */
@@ -323,6 +368,11 @@ function handleKey(e: KeyboardEvent): boolean {
       case "KeyF": { const id = activePaneId(); if (id) panes.get(id)?.openSearch(); return true; }
       case "KeyP": { if (prsEnabled()) setView(view === "prs" ? "terms" : "prs"); return true; }
     }
+  }
+  // Cmd+T (macOS): nova aba na pasta do terminal ativo, como no Terminal/iTerm.
+  if (e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey && e.code === "KeyT") {
+    void newTerminal();
+    return true;
   }
   if (e.ctrlKey && !e.shiftKey && !e.altKey && (e.key === "PageUp" || e.key === "PageDown")) {
     cycleTab(e.key === "PageUp" ? -1 : 1);
@@ -347,6 +397,7 @@ function handleKey(e: KeyboardEvent): boolean {
 
 document.addEventListener("keydown", (e) => {
   if ((e.target as HTMLElement).closest?.(".modal")) return;
+  if (e.defaultPrevented) return; // o terminal já tratou o atalho (não abrir duas abas)
   if (handleKey(e)) e.preventDefault();
 });
 
@@ -553,7 +604,7 @@ function termItem(tid: string, title: string, cwd: string, active: boolean) {
 function badgeHtml(badge: string) {
   if (!badge) return "";
   if (badge === "claude") return `<span class="agent-mark a-claude" title="Claude Code">${claudeMark(14)}</span>`;
-  if (badge === "codex") return `<span class="agent-mark a-codex" title="Codex">${icon("code", 14)}</span>`;
+  if (badge === "codex") return `<span class="agent-mark a-codex" title="Codex">${openaiMark(14)}</span>`;
   return `<span class="badge">${esc(badge)}</span>`;
 }
 
@@ -1131,7 +1182,15 @@ function applyLook() {
   applyTheme(ui.theme);
   // No celular a tela é estreita: fonte menor para caber mais colunas.
   const size = MOBILE ? Math.min(ui.termFontSize, 13) : ui.termFontSize;
-  setLook({ theme: TERM_THEMES[ui.theme] ?? TERM_THEMES.preto, fontFamily: fontCss(ui.termFont), fontSize: size });
+  setLook({
+    theme: TERM_THEMES[ui.theme] ?? TERM_THEMES.preto,
+    fontFamily: fontCss(ui.termFont),
+    fontSize: size,
+    lineHeight: ui.termLineHeight,
+    cursorBlink: ui.termCursorBlink,
+    fontWeight: ui.termThicken ? "500" : "normal",
+    fontWeightBold: ui.termThicken ? "700" : "bold",
+  });
 }
 
 // ---------- Celular (acesso remoto pelo navegador) ----------
@@ -1482,12 +1541,17 @@ async function boot() {
   applyLook();
   $("#open-settings").innerHTML = icon("settings", 16);
   $("#add-group").innerHTML = icon("plus", 15);
+  // Login do Grok: terminal novo com o comando digitado (o shell lê quando terminar de abrir).
+  setCommandOpener((cmd, run) =>
+    void newTerminal().then((id) => id && setTimeout(() => api.termInput(id, run ? `${cmd}\r` : cmd), 400)),
+  );
   void initAccounts(() => renderSidebar());
   $("#nav-prs").addEventListener("click", () => setView(view === "prs" ? "terms" : "prs"));
   bindPrsView((t) => api.clipboardWrite(t), () => setView("terms"), () => toggleDrawer(true));
   initPrs(renderNav, notifyPr);
   renderNav();
   api.onFocusTerm((id) => activateTerminal(id));
+  api.onFileDrop?.((e) => void onFileDrop(e));
   $("#open-settings").addEventListener("click", () => openSettings(cfg.groups, focusActive, () => {
     applyLook();
     rerenderFooter();

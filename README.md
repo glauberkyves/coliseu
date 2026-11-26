@@ -154,7 +154,7 @@ qualquer momento nas configurações (os celulares conectados precisam do link n
 
 | Atalho | Ação |
 |---|---|
-| `Ctrl+Shift+T` | Novo terminal no grupo atual |
+| `Ctrl+Shift+T` / `Cmd+T` (macOS) | Novo terminal no grupo atual, na pasta do terminal ativo |
 | `Ctrl+Shift+D` | Dividir lado a lado |
 | `Ctrl+Shift+E` | Dividir em cima/baixo |
 | `Ctrl+Shift+W` | Fechar o terminal |

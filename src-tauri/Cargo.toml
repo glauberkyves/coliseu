@@ -50,3 +50,7 @@ lto = true
 opt-level = 3
 panic = "abort"
 strip = true
+
+[target.'cfg(target_os = "macos")'.dependencies]
+openssl = { version = "0.10.82", features = ["vendored"] }
+sysinfo = { version = "0.40.4", default-features = false, features = ["system"] }

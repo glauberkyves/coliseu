@@ -76,23 +76,6 @@ fn ms(t: SystemTime) -> u64 {
     t.duration_since(UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)
 }
 
-/// pid → ppid de todos os processos.
-fn parent_map() -> HashMap<u32, u32> {
-    let mut m = HashMap::new();
-    let Ok(rd) = fs::read_dir("/proc") else { return m };
-    for e in rd.flatten() {
-        let Some(pid) = e.file_name().to_str().and_then(|s| s.parse::<u32>().ok()) else { continue };
-        let Ok(stat) = fs::read_to_string(e.path().join("stat")) else { continue };
-        // formato: pid (comm) state ppid ...  — comm pode ter espaços/parênteses
-        if let Some(rest) = stat.rfind(')').map(|i| &stat[i + 2..]) {
-            if let Some(ppid) = rest.split(' ').nth(1).and_then(|s| s.parse().ok()) {
-                m.insert(pid, ppid);
-            }
-        }
-    }
-    m
-}
-
 static SUBAGENT_DIRS: LazyLock<Mutex<HashMap<String, PathBuf>>> = LazyLock::new(Default::default);
 
 fn subagent_dir(session_id: &str) -> Option<PathBuf> {
@@ -167,7 +150,7 @@ pub fn scan_panes(panes: &HashMap<String, crate::tmux::PaneInfo>) -> HashMap<Str
 pub fn scan(pane_pids: &HashMap<u32, String>) -> HashMap<String, ClaudeInfo> {
     let mut out: HashMap<String, ClaudeInfo> = HashMap::new();
     let Ok(rd) = fs::read_dir(claude_home().join("sessions")) else { return out };
-    let parents = parent_map();
+    let parents = crate::procinfo::parent_map();
 
     for e in rd.flatten() {
         let p = e.path();

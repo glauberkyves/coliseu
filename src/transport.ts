@@ -4,6 +4,7 @@ import { listen } from "@tauri-apps/api/event";
 import { readText, writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
+import { getCurrentWebview } from "@tauri-apps/api/webview";
 
 export interface Group {
   id: string;
@@ -93,6 +94,18 @@ export interface CodexAccount {
   fiveHour?: UsageWindow | null;
   weekly?: UsageWindow | null;
   updatedAt: number;
+}
+
+export interface GrokAccount {
+  id: string;
+  home: string;
+  loggedIn: boolean;
+  email?: string | null;
+  plan?: string | null;
+  usage?: UsageWindow | null;
+  period?: string | null;
+  error?: string | null;
+  fetchedAt: number;
 }
 
 export interface Usage {
@@ -205,6 +218,11 @@ export interface Transport {
   accountAlias(id: string, alias: string | null): Promise<AccountsState>;
   accountUsage(id: string, force?: boolean): Promise<Usage>;
   codexAccount(force?: boolean): Promise<CodexAccount>;
+  /** Contas do Grok Build (só no app do PC). */
+  grokAccounts?(force?: boolean): Promise<GrokAccount[]>;
+  /** Pasta nova para o `grok login` de outra conta. */
+  grokAdd?(): Promise<{ home: string; installed: boolean }>;
+  grokRemove?(id: string): Promise<void>;
   prsGet(config: PrConfig, force?: boolean): Promise<PrState>;
   /** Conta logada no `gh` (null: sem gh ou sem login). */
   prsWhoami(): Promise<string | null>;
@@ -240,7 +258,16 @@ export interface Transport {
   voiceSet(on: boolean): Promise<void>;
   /** Seletor de pastas do sistema (null: cancelado). */
   pickFolder(start?: string): Promise<string | null>;
+  /** Arrastar e soltar arquivos do sistema (só no app do PC). x/y em pixels CSS. */
+  onFileDrop?(cb: (e: FileDrop) => void): void;
+  /** Caminhos soltos prontos para uso (temporários copiados para o cache). */
+  dropFiles?(paths: string[]): Promise<string[]>;
 }
+
+export type FileDrop =
+  | { type: "over"; x: number; y: number }
+  | { type: "drop"; x: number; y: number; paths: string[] }
+  | { type: "leave" };
 
 const toBytes = (d: unknown): Uint8Array =>
   d instanceof ArrayBuffer ? new Uint8Array(d) : new Uint8Array(d as number[]);
@@ -271,6 +298,9 @@ export const tauriTransport: Transport = {
   accountAlias: (id, alias) => invoke("account_alias", { id, alias }),
   accountUsage: (id, force = false) => invoke("account_usage", { id, force }),
   codexAccount: (force = false) => invoke("codex_account", { force }),
+  grokAccounts: (force = false) => invoke("grok_accounts", { force }),
+  grokAdd: () => invoke("grok_add"),
+  grokRemove: (id) => invoke("grok_remove", { id }),
   prsGet: (config, force = false) => invoke("prs_get", { config, force }),
   prsWhoami: () => invoke("prs_whoami"),
   accountLoginBegin: () => invoke("account_login_begin"),
@@ -308,6 +338,15 @@ export const tauriTransport: Transport = {
     const r = await openDialog({ directory: true, multiple: false, defaultPath: start, title: "Escolha a pasta do grupo" });
     return typeof r === "string" ? r : null;
   },
+  onFileDrop: (cb) =>
+    void getCurrentWebview().onDragDropEvent(({ payload: p }) => {
+      if (p.type === "leave") return cb({ type: "leave" });
+      const k = window.devicePixelRatio || 1;
+      const x = p.position.x / k;
+      const y = p.position.y / k;
+      cb(p.type === "drop" ? { type: "drop", x, y, paths: p.paths } : { type: "over", x, y });
+    }),
+  dropFiles: (paths) => invoke("drop_files", { paths }),
 };
 
 // ---------- Navegador (celular): WebSocket com o core ----------

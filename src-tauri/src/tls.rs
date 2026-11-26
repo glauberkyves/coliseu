@@ -19,33 +19,9 @@ fn dir() -> PathBuf {
 /// `tailscale status --json` com limite de 3 s (um tailscaled travado não pode
 /// travar a abertura do app nem as configurações).
 pub fn status_json() -> Option<serde_json::Value> {
-    use std::io::Read;
-    let mut child = std::process::Command::new("tailscale")
-        .args(["status", "--json"])
-        .stdout(std::process::Stdio::piped())
-        .stderr(std::process::Stdio::null())
-        .spawn()
-        .ok()?;
-    let mut stdout = child.stdout.take()?;
-    let reader = std::thread::spawn(move || {
-        let mut b = vec![];
-        let _ = stdout.read_to_end(&mut b);
-        b
-    });
-    let t0 = std::time::Instant::now();
-    loop {
-        match child.try_wait() {
-            Ok(Some(_)) => break,
-            Ok(None) if t0.elapsed() < std::time::Duration::from_secs(3) => std::thread::sleep(std::time::Duration::from_millis(20)),
-            // Estourou o tempo ou erro: encerra o processo (a thread de leitura termina junto).
-            _ => {
-                let _ = child.kill();
-                let _ = child.wait();
-                return None;
-            }
-        }
-    }
-    serde_json::from_slice(&reader.join().ok()?).ok()
+    let mut cmd = std::process::Command::new(crate::platform::tailscale_bin());
+    let out = crate::platform::output_timeout(cmd.args(["status", "--json"]), std::time::Duration::from_secs(3))?;
+    serde_json::from_slice(&out.stdout).ok()
 }
 
 /// IPv4 desta máquina no Tailscale.
@@ -69,7 +45,7 @@ pub fn ensure(name: &str) -> Result<CertFiles, String> {
     std::fs::create_dir_all(&d).map_err(|e| e.to_string())?;
     let _ = std::fs::set_permissions(&d, std::fs::Permissions::from_mode(0o700));
     let files = CertFiles { cert: d.join("cert.pem"), key: d.join("key.pem") };
-    let out = std::process::Command::new("tailscale")
+    let out = std::process::Command::new(crate::platform::tailscale_bin())
         .arg("cert")
         .arg("--cert-file")
         .arg(&files.cert)

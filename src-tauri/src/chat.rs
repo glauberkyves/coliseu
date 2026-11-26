@@ -87,13 +87,8 @@ fn sidecar_dir() -> PathBuf {
 }
 
 /// Executa no shell de login (o app aberto pelo menu não tem o PATH do nvm etc.).
-/// A saída vem entre marcadores: mensagens que o ~/.profile imprima não contaminam o valor.
 fn login_shell(cmd: &str) -> Option<String> {
-    let script = format!("__v=$({cmd}); printf '\\n@@COLISEU@@%s@@COLISEU@@\\n' \"$__v\"");
-    let out = Command::new("bash").args(["-lc", &script]).output().ok()?;
-    let text = String::from_utf8_lossy(&out.stdout);
-    let v = text.split("@@COLISEU@@").nth(1)?.trim().to_owned();
-    (!v.is_empty()).then_some(v)
+    crate::platform::login_shell(cmd)
 }
 
 /// Cache só de sucesso: se falhar (Node ainda não instalado), tenta de novo depois.
@@ -379,7 +374,7 @@ fn sdk_options(args: &[String]) -> Value {
 }
 
 fn process_alive(pid: u32) -> bool {
-    std::path::Path::new(&format!("/proc/{pid}")).exists()
+    crate::procinfo::alive(pid)
 }
 
 /// Terminal → chat. Encerra o Claude do terminal (se houver) e abre o chat na mesma sessão.
@@ -479,7 +474,7 @@ fn open_reserved(term_id: &str) -> Result<ChatState, String> {
         c.cwd = cwd.clone();
         c.args = args.clone();
     }
-    let env = json!({ accounts::ENV_VAR: accounts::term_link_path(term_id).to_string_lossy() });
+    let env: serde_json::Map<String, Value> = accounts::term_env(term_id).into_iter().map(|(k, v)| (k, Value::String(v))).collect();
     let epoch = send_op(json!({
         "op": "start", "chatId": term_id, "cwd": cwd, "resume": resume, "env": env,
         "claudePath": claude_path(), "permissionMode": mode, "allowBypass": allow_bypass,

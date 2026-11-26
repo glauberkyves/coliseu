@@ -24,18 +24,18 @@ pub struct Check {
     pub home: String,
 }
 
+#[cfg(target_os = "linux")]
 const TOOLS: &str = "tmux claude node gh xdotool tailscale";
+// macOS: a janela vem para a frente sem xdotool.
+#[cfg(not(target_os = "linux"))]
+const TOOLS: &str = "tmux claude node gh tailscale";
 
 /// Procura no shell de login interativo do usuário (o mesmo dos terminais): é ele
 /// que acha nvm, ~/.local/bin etc.
 fn found_tools() -> Vec<String> {
     let shell = std::env::var("SHELL").unwrap_or_else(|_| "/bin/bash".into());
     let script = format!("for c in {TOOLS}; do command -v $c >/dev/null 2>&1 && echo \"@@$c\"; done");
-    let out = Command::new("timeout")
-        .args(["8", &shell, "-lic", &script])
-        .stdin(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .output();
+    let out = crate::platform::output_timeout(Command::new(&shell).args(["-lic", &script]), std::time::Duration::from_secs(8));
     let mut v: Vec<String> = out
         .map(|o| String::from_utf8_lossy(&o.stdout).lines().filter_map(|l| l.trim().strip_prefix("@@").map(str::to_owned)).collect())
         .unwrap_or_default();
@@ -48,6 +48,10 @@ fn found_tools() -> Vec<String> {
             .map(str::to_owned)
             .collect();
     }
+    // macOS: o Tailscale instalado como app não põe o CLI no PATH.
+    if !v.iter().any(|t| t == "tailscale") && crate::platform::tailscale_bin().is_file() {
+        v.push("tailscale".into());
+    }
     // O instalador oficial do Claude Code põe o binário aqui (o PATH vem no próximo login).
     if !v.iter().any(|t| t == "claude") && [".local/bin/claude", ".claude/local/claude"].iter().any(|p| home().join(p).is_file()) {
         v.push("claude".into());
@@ -55,8 +59,16 @@ fn found_tools() -> Vec<String> {
     v
 }
 
+/// macOS: o app do Tailscale já emite certificados para o usuário logado (não há `--operator`).
+#[cfg(target_os = "macos")]
 fn ts_operator() -> bool {
-    let Ok(o) = Command::new("timeout").args(["3", "tailscale", "debug", "prefs"]).output() else { return false };
+    true
+}
+
+#[cfg(not(target_os = "macos"))]
+fn ts_operator() -> bool {
+    let mut cmd = Command::new(crate::platform::tailscale_bin());
+    let Some(o) = crate::platform::output_timeout(cmd.args(["debug", "prefs"]), std::time::Duration::from_secs(3)) else { return false };
     let user = std::env::var("USER").unwrap_or_default();
     serde_json::from_slice::<Value>(&o.stdout).ok().and_then(|v| v["OperatorUser"].as_str().map(|u| !u.is_empty() && u == user)).unwrap_or(false)
 }

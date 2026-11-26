@@ -4,8 +4,11 @@ mod chat;
 mod codex;
 mod config;
 mod context;
+mod grok;
 mod notify;
 mod onboard;
+mod platform;
+mod procinfo;
 mod prs;
 mod pty;
 mod push;
@@ -66,7 +69,7 @@ fn reconcile(cfg: &mut Config) {
         if !snapshot::has_snapshot(&t.id) || accounts::set_term_account(&t.id, t.account.as_deref()).is_err() {
             continue;
         }
-        let env = [(accounts::ENV_VAR.to_owned(), accounts::term_link_path(&t.id).to_string_lossy().into_owned())];
+        let env = accounts::term_env(&t.id);
         snapshot::restore(&t.id, &t.cwd, &env);
     }
     let live = tmux::list_sessions();
@@ -144,10 +147,7 @@ fn term_create(
     // Conta: explícita > padrão do grupo > global.
     let account = account.or(group.account.clone()).filter(|a| !a.is_empty());
     accounts::set_term_account(&id, account.as_deref()).map_err(err)?;
-    let env = [(
-        accounts::ENV_VAR.to_owned(),
-        accounts::term_link_path(&id).to_string_lossy().into_owned(),
-    )];
+    let env = accounts::term_env(&id);
     tmux::new_session(&tmux::session_name(&id), &cwd, &env, None).map_err(err)?;
     let n = cfg.terminals.iter().filter(|t| t.group_id == group_id).count() + 1;
     let term = Terminal {
@@ -328,6 +328,28 @@ async fn codex_account(force: Option<bool>) -> codex::CodexAccount {
 }
 
 #[tauri::command]
+async fn grok_accounts(force: Option<bool>) -> Vec<grok::GrokAccount> {
+    grok::list(force.unwrap_or(false)).await
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct GrokAdd {
+    home: String,
+    installed: bool,
+}
+
+#[tauri::command]
+fn grok_add() -> Res<GrokAdd> {
+    Ok(GrokAdd { home: grok::add().map_err(err)?, installed: grok::installed() })
+}
+
+#[tauri::command]
+fn grok_remove(id: String) -> Res<()> {
+    grok::remove(&id).map_err(err)
+}
+
+#[tauri::command]
 fn prs_get(config: prs::PrConfig, force: Option<bool>) -> prs::PrState {
     prs::get(config, force.unwrap_or(false))
 }
@@ -351,6 +373,44 @@ async fn setup_projects() -> Vec<String> {
 #[tauri::command]
 fn voice_set(on: bool) -> Res<()> {
     onboard::voice_set(on).map_err(err)
+}
+
+/// Arquivos soltos no app (arrastar e soltar). O que vem de pasta temporária
+/// (miniatura do print do macOS, arrastar de outro app) é copiado para o cache,
+/// porque o original some logo depois e o Claude ainda vai ler o arquivo.
+#[tauri::command]
+fn drop_files(paths: Vec<String>) -> Vec<String> {
+    let tmp = std::env::temp_dir();
+    let tmp = tmp.canonicalize().unwrap_or(tmp);
+    let dir = dirs::cache_dir()
+        .unwrap_or_else(std::env::temp_dir)
+        .join("coliseu")
+        .join("drops");
+    paths
+        .into_iter()
+        .map(|p| {
+            let src = std::path::Path::new(&p);
+            let real = src.canonicalize().unwrap_or_else(|_| src.to_path_buf());
+            let temporary = real.starts_with(&tmp)
+                || p.contains("/TemporaryItems/")
+                || p.contains("NSIRD_screencaptureui");
+            if !temporary || !real.is_file() {
+                return p;
+            }
+            let name = real.file_name().and_then(|n| n.to_str()).unwrap_or("arquivo");
+            // Sem espaços nem caracteres especiais: o caminho vai colado no terminal.
+            let safe: String = name
+                .chars()
+                .map(|c| if c.is_ascii_alphanumeric() || c == '.' || c == '-' || c == '_' { c } else { '-' })
+                .collect();
+            let id = uuid::Uuid::new_v4().simple().to_string();
+            let dest = dir.join(format!("{}-{}", &id[..8], safe));
+            match std::fs::create_dir_all(&dir).and_then(|_| std::fs::copy(&real, &dest)) {
+                Ok(_) => dest.to_string_lossy().into_owned(),
+                Err(_) => p,
+            }
+        })
+        .collect()
 }
 
 #[tauri::command]
@@ -516,6 +576,8 @@ async fn terms_status() -> HashMap<String, TermStatus> {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    platform::ensure_utf8_locale();
+    platform::adopt_login_path();
     tmux::init();
     accounts::init();
     // Mantém ~/.claude/.credentials.json e o perfil ativo sincronizados.
@@ -577,6 +639,9 @@ pub fn run() {
             account_login_finish,
             account_remove,
             codex_account,
+            grok_accounts,
+            grok_add,
+            grok_remove,
             prs_get,
             prs_whoami,
             state_version,
@@ -601,6 +666,7 @@ pub fn run() {
             setup_check,
             setup_projects,
             voice_set,
+            drop_files,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

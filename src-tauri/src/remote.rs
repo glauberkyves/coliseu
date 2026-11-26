@@ -92,6 +92,32 @@ fn authed(headers: &HeaderMap) -> bool {
         .any(|(k, v)| k == COOKIE && ct_eq(v, &token))
 }
 
+/// O navegador manda `Origin` em todo WebSocket: só aceita o da própria página
+/// (`Host`). Sem isso, outra página no mesmo site (ex.: outra porta de
+/// 127.0.0.1, onde o cookie SameSite=Lax também vai) abriria o /ws com o cookie.
+/// Sem `Origin` não é navegador: vale só o cookie.
+fn same_origin(headers: &HeaderMap) -> bool {
+    let Some(origin) = headers.get(header::ORIGIN) else { return true };
+    let host = headers.get(header::HOST).and_then(|h| h.to_str().ok());
+    origin
+        .to_str()
+        .ok()
+        .and_then(|o| o.strip_prefix("https://").or_else(|| o.strip_prefix("http://")))
+        .is_some_and(|o| Some(o) == host)
+}
+
+/// CSP da interface servida ao celular (a página não tem script inline).
+const CSP: &str = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; \
+                   font-src 'self' data:; connect-src 'self'; worker-src 'self'; manifest-src 'self'; object-src 'none'; \
+                   base-uri 'none'; frame-ancestors 'none'";
+
+/// Fecha todos os WebSockets abertos (token trocado ou acesso desligado).
+fn close_all() {
+    for (_, tx) in CONNS.lock().drain() {
+        let _ = tx.send(Message::Close(None));
+    }
+}
+
 pub fn status(cfg: &config::RemoteCfg) -> RemoteStatus {
     let ts = tailscale_ip();
     let running = RUNNING.lock().as_ref().map(|(_, a)| a.clone());
@@ -123,7 +149,11 @@ pub fn stop() {
 pub fn apply(app: &AppHandle, cfg: &config::RemoteCfg) {
     let epoch = GEN.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
     stop();
+    let token_changed = *TOKEN.read() != cfg.token;
     *TOKEN.write() = cfg.token.clone();
+    if token_changed || !cfg.enabled {
+        close_all();
+    }
     *LAST_ERROR.lock() = None;
     *HTTPS_NAME.lock() = None;
     if !cfg.enabled || cfg.token.is_empty() {
@@ -309,6 +339,7 @@ async fn asset_handler(
         return StatusCode::BAD_REQUEST.into_response();
     }
     // Release: arquivos embutidos no binário. Dev: pasta dist/ do projeto.
+    let html = path.ends_with(".html") && path != "offline.html";
     let mut resp = if let Some(asset) = app.asset_resolver().get(path.clone()) {
         ([(header::CONTENT_TYPE, asset.mime_type.clone()), (header::CACHE_CONTROL, "no-cache".into())], asset.bytes)
             .into_response()
@@ -323,6 +354,9 @@ async fn asset_handler(
         if let Ok(v) = c.parse() {
             resp.headers_mut().insert(header::SET_COOKIE, v);
         }
+    }
+    if html {
+        resp.headers_mut().insert(header::CONTENT_SECURITY_POLICY, header::HeaderValue::from_static(CSP));
     }
     resp
 }
@@ -353,13 +387,17 @@ struct Req {
 }
 
 async fn ws_handler(AxState(app): AxState<AppHandle>, headers: HeaderMap, ws: WebSocketUpgrade) -> Response {
+    if !same_origin(&headers) {
+        return StatusCode::FORBIDDEN.into_response();
+    }
     if !authed(&headers) {
         return StatusCode::UNAUTHORIZED.into_response();
     }
-    ws.on_upgrade(move |socket| conn(app, socket))
+    let token = TOKEN.read().clone();
+    ws.on_upgrade(move |socket| conn(app, socket, token))
 }
 
-async fn conn(app: AppHandle, socket: WebSocket) {
+async fn conn(app: AppHandle, socket: WebSocket, token: String) {
     let conn_id = uuid::Uuid::new_v4().simple().to_string()[..8].to_owned();
     let (mut sender, mut receiver) = socket.split();
     let (tx, mut rx) = mpsc::unbounded_channel::<Message>();
@@ -385,7 +423,7 @@ async fn conn(app: AppHandle, socket: WebSocket) {
             let _ = tx.send(Message::Text(reply.to_string().into()));
         });
         // Mantém o token válido durante a conexão: token trocado derruba.
-        if TOKEN.read().is_empty() {
+        if *TOKEN.read() != token {
             break;
         }
     }
@@ -489,5 +527,47 @@ async fn handle(app: &AppHandle, conn_id: &str, tx: &mpsc::UnboundedSender<Messa
         // notificações nativas e acesso remoto só fazem sentido no desktop.
         "layout_save" | "notify" => Ok(Value::Null),
         _ => Err(format!("comando não disponível remotamente: {cmd}")),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn headers(origin: Option<&str>, host: &str) -> HeaderMap {
+        let mut h = HeaderMap::new();
+        h.insert(header::HOST, host.parse().unwrap());
+        if let Some(o) = origin {
+            h.insert(header::ORIGIN, o.parse().unwrap());
+        }
+        h
+    }
+
+    #[test]
+    fn same_origin_accepts_own_page() {
+        assert!(same_origin(&headers(Some("http://127.0.0.1:7878"), "127.0.0.1:7878")));
+        assert!(same_origin(&headers(Some("https://pc.tail1234.ts.net:7878"), "pc.tail1234.ts.net:7878")));
+    }
+
+    #[test]
+    fn same_origin_rejects_other_port_or_site() {
+        assert!(!same_origin(&headers(Some("http://127.0.0.1:3000"), "127.0.0.1:7878")));
+        assert!(!same_origin(&headers(Some("https://evil.example"), "127.0.0.1:7878")));
+        assert!(!same_origin(&headers(Some("null"), "127.0.0.1:7878")));
+        assert!(!same_origin(&headers(Some("http://127.0.0.1:7878.evil.example"), "127.0.0.1:7878")));
+    }
+
+    #[test]
+    fn same_origin_without_origin_relies_on_cookie() {
+        assert!(same_origin(&headers(None, "127.0.0.1:7878")));
+    }
+
+    #[test]
+    fn close_all_sends_close_and_empties() {
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        CONNS.lock().insert("t1".into(), tx);
+        close_all();
+        assert!(matches!(rx.try_recv(), Ok(Message::Close(None))));
+        assert!(CONNS.lock().is_empty());
     }
 }

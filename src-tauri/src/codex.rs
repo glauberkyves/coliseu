@@ -68,10 +68,7 @@ fn session_id_for(name: &str) -> Option<String> {
 
 /// PID do processo `codex` filho direto do shell do painel.
 fn codex_pid(shell_pid: u32) -> Option<u32> {
-    let kids = fs::read_to_string(format!("/proc/{shell_pid}/task/{shell_pid}/children")).ok()?;
-    kids.split_whitespace()
-        .filter_map(|p| p.parse::<u32>().ok())
-        .find(|p| fs::read_to_string(format!("/proc/{p}/comm")).is_ok_and(|c| c.trim() == "codex"))
+    crate::procinfo::children(shell_pid).into_iter().find(|&p| crate::procinfo::comm(p).as_deref() == Some("codex"))
 }
 
 /// sessão tmux → (status, desde quando)

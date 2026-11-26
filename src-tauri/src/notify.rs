@@ -1,6 +1,9 @@
-//! Notificações nativas (D-Bus / GNOME). Clicar abre o Coliseu no terminal certo.
+//! Notificações nativas (D-Bus / GNOME no Linux, Central de Notificações no macOS).
+//! Clicar abre o Coliseu no terminal certo.
 
-use notify_rust::{Hint, Notification, Timeout};
+#[cfg(target_os = "linux")]
+use notify_rust::Hint;
+use notify_rust::{Notification, Timeout};
 use tauri::{AppHandle, Emitter, Manager};
 
 pub fn send(app: AppHandle, title: String, body: String, term_id: Option<String>, sound: bool) {
@@ -12,10 +15,19 @@ pub fn send(app: AppHandle, title: String, body: String, term_id: Option<String>
             .icon("utilities-terminal")
             .action("default", "Abrir")
             .timeout(Timeout::Milliseconds(10_000));
+        #[cfg(target_os = "linux")]
         if sound {
             n.hint(Hint::SoundName("message-new-instant".into()));
         } else {
             n.hint(Hint::SuppressSound(true));
+        }
+        #[cfg(target_os = "macos")]
+        {
+            // Atribui a notificação ao app (no `tauri dev` o bundle ainda não existe: fica o padrão).
+            let _ = notify_rust::set_application("dev.coliseu.app");
+            if sound {
+                n.sound_name("default");
+            }
         }
         let handle = match n.show() {
             Ok(h) => h,
@@ -45,7 +57,13 @@ pub fn send(app: AppHandle, title: String, body: String, term_id: Option<String>
     });
 }
 
+#[cfg(not(target_os = "linux"))]
+fn activate_x11() -> bool {
+    false
+}
+
 /// Traz a janela do Coliseu para a frente no X11 (xdotool). false se não deu.
+#[cfg(target_os = "linux")]
 fn activate_x11() -> bool {
     use std::process::Command;
     if std::env::var("XDG_SESSION_TYPE").is_ok_and(|t| t != "x11") {
