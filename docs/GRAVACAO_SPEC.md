@@ -17,7 +17,13 @@ sem mexer no resto.
 
 1. **Gravar**: botão ⏺ na barra de abas ou o atalho global **Ctrl+Shift+G**
    (funciona com o Coliseu em segundo plano). O terminal ativo no momento é o
-   que vai receber o índice.
+   que vai receber o índice. As telas congelam (um print de cada monitor,
+   escurecido) e aparece o **painel**, no monitor onde está o mouse — no jeito
+   do print do GNOME:
+   - **Seleção** — arrasta um retângulo em qualquer monitor; grava só ali.
+   - **Tela** — clica no monitor que quer gravar.
+   - **Janela** — acompanha a janela ativa (a que estiver em foco).
+   - **●** começa (ou Enter); **✕** ou Esc cancela. O modo fica lembrado.
 2. Você faz o que precisa em qualquer programa. Aviso do sistema ao começar:
    "Gravando etapas — Ctrl+Shift+G para parar". No Coliseu, o botão vira
    "● 7 etapas · Parar".
@@ -63,8 +69,10 @@ de foco. Biblioteca: `x11rb` (Rust puro).
 
 ## Filtro de repetidos
 
-- O print é da **janela ativa** (o retângulo dela na tela, com a moldura),
-  reduzido para no máximo 1.280 px de largura, salvo em PNG.
+- O print é da **área escolhida**: no modo Janela, o retângulo da janela ativa
+  (com a moldura); em Seleção e Tela, o retângulo fixo. Reduzido para no
+  máximo 1.280 px de largura, salvo em PNG. O índice guarda o app e o título
+  da janela ativa em todos os modos.
 - Antes de guardar, compara com o **último print guardado**: miniaturas em
   cinza de 640 px de largura, contando os pontos que mudaram mais de 24 (de
   0–255). Guarda só se mudou mais de 0,03% da imagem: um cursor piscando fica
@@ -77,8 +85,9 @@ de foco. Biblioteca: `x11rb` (Rust puro).
 - Lembra as **últimas 8 imagens**: voltar a uma tela já gravada não gera
   imagem nova, só uma linha "igual à etapa N" no índice (sem custo de imagem).
 - Intervalo mínimo de 1 s entre etapas.
-- Nenhuma janela do Coliseu é gravada (nem desta instância nem de outra): é
-  onde você escreve o pedido.
+- No modo Janela, nenhuma janela do Coliseu é gravada (nem desta instância nem
+  de outra): é onde você escreve o pedido. Em Seleção e Tela vale a área que
+  você escolheu.
 - O título só conta como gatilho se o texto mudar (o Chrome regrava o título
   sem mudar). Com vários eventos no mesmo print, o rótulo é o mais
   informativo: início > janela > clique > digitação > scroll > tempo.
@@ -114,6 +123,17 @@ sensível em página de título comum.
 - Atalho global: `tauri-plugin-global-shortcut` (Ctrl+Shift+G). No app, o
   front chama iniciar/parar com o terminal ativo e, ao parar, cola a linha no
   terminal com bracketed paste (`ESC[200~ … ESC[201~`), sem Enter.
+
+## Painel
+
+- Uma janela sem moldura por monitor (`gravar-N`, página `gravar.html`), em
+  tela cheia e sempre por cima, com o print congelado daquele monitor
+  (`gravacao_fundo`, PNG em binário) escurecido. O painel só aparece na do
+  monitor do mouse; o estado (modo, retângulo) vai entre elas por evento
+  (`gravacao-painel`).
+- Comandos: `gravacao_preparar()` (congela e abre as janelas),
+  `gravacao_painel(monitor)`, `gravacao_fundo(monitor)`,
+  `gravacao_iniciar(area)` (fecha o painel e grava) e `gravacao_cancelar()`.
 
 ## Interface
 

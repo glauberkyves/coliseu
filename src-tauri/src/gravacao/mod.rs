@@ -5,7 +5,7 @@
 mod x11;
 
 use parking_lot::Mutex;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::{
     path::PathBuf,
     sync::{
@@ -15,7 +15,7 @@ use std::{
     thread::JoinHandle,
     time::{Duration, Instant},
 };
-use tauri::{AppHandle, Emitter};
+use tauri::{AppHandle, Emitter, Manager};
 
 const MAX_ETAPAS: usize = 60;
 const MAX_TEMPO: Duration = Duration::from_secs(30 * 60);
@@ -73,11 +73,48 @@ pub struct Etapa {
 #[serde(rename_all = "camelCase")]
 pub struct Estado {
     pub ativa: bool,
+    /// Painel aberto (telas congeladas), esperando o modo e o ●.
+    pub preparando: bool,
     pub etapas: usize,
     pub limite: bool,
     /// Parou sozinha (30 min): a interface chama `parar` e cola o índice.
     pub expirou: bool,
 }
+
+/// O que gravar (escolhido no painel).
+#[derive(Deserialize, Clone, Copy, Debug)]
+#[serde(tag = "modo", rename_all = "lowercase")]
+pub enum Area {
+    /// Acompanha a janela ativa.
+    Janela,
+    /// Retângulo fixo (Seleção ou Tela), na área de todos os monitores.
+    Retangulo { x: i32, y: i32, w: i32, h: i32 },
+}
+
+#[derive(Serialize, Clone, Copy)]
+pub struct Monitor {
+    pub x: i32,
+    pub y: i32,
+    pub w: i32,
+    pub h: i32,
+}
+
+#[derive(Serialize)]
+pub struct Painel {
+    pub monitor: Monitor,
+    pub monitores: Vec<Monitor>,
+    /// O painel de botões fica neste monitor (o do mouse).
+    pub painel: bool,
+}
+
+/// Telas congeladas enquanto o painel está aberto.
+struct Preparo {
+    tela: image::RgbImage,
+    monitores: Vec<Monitor>,
+    painel: usize,
+}
+
+static PREPARO: Mutex<Option<Preparo>> = Mutex::new(None);
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -121,14 +158,112 @@ pub fn estado() -> Estado {
     match SESSAO.lock().as_ref() {
         Some(s) => {
             let n = s.etapas.lock().len();
-            Estado { ativa: !s.thread.is_finished(), etapas: n, limite: n >= MAX_ETAPAS, expirou: false }
+            Estado { ativa: !s.thread.is_finished(), etapas: n, limite: n >= MAX_ETAPAS, ..Default::default() }
         }
-        None => Estado::default(),
+        None => Estado { preparando: PREPARO.lock().is_some(), ..Default::default() },
     }
 }
 
+/// Congela as telas e abre o painel (uma janela por monitor).
 #[cfg(target_os = "linux")]
-pub fn iniciar(app: AppHandle) -> Result<Estado, String> {
+pub fn preparar(app: &AppHandle) -> Result<(), String> {
+    if SESSAO.lock().as_ref().is_some_and(|s| !s.thread.is_finished()) {
+        return Err("já está gravando".into());
+    }
+    if PREPARO.lock().is_some() {
+        return Ok(());
+    }
+    let x = x11::X11::conectar()?;
+    let tela = x.tudo()?;
+    let (mx, my) = x.mouse();
+    let mut monitores: Vec<Monitor> = app
+        .available_monitors()
+        .unwrap_or_default()
+        .iter()
+        .map(|m| Monitor { x: m.position().x, y: m.position().y, w: m.size().width as i32, h: m.size().height as i32 })
+        .collect();
+    if monitores.is_empty() {
+        monitores.push(Monitor { x: 0, y: 0, w: tela.width() as i32, h: tela.height() as i32 });
+    }
+    let painel = monitores.iter().position(|m| mx >= m.x && mx < m.x + m.w && my >= m.y && my < m.y + m.h).unwrap_or(0);
+    *PREPARO.lock() = Some(Preparo { tela, monitores: monitores.clone(), painel });
+    for (i, m) in monitores.iter().enumerate() {
+        let url = tauri::WebviewUrl::App(format!("gravar.html?m={i}").into());
+        let janela = tauri::WebviewWindowBuilder::new(app, format!("gravar-{i}"), url)
+            .title("Coliseu — gravar etapas")
+            .decorations(false)
+            .always_on_top(true)
+            .skip_taskbar(true)
+            .resizable(false)
+            .position(m.x as f64, m.y as f64)
+            .inner_size(m.w as f64, m.h as f64)
+            .focused(i == painel)
+            .build();
+        match janela {
+            Ok(j) => {
+                let _ = j.set_fullscreen(true);
+            }
+            Err(e) => {
+                cancelar(app);
+                return Err(format!("não deu para abrir o painel: {e}"));
+            }
+        }
+    }
+    emitir(app, Estado { preparando: true, ..Default::default() });
+    Ok(())
+}
+
+#[cfg(not(target_os = "linux"))]
+pub fn preparar(_app: &AppHandle) -> Result<(), String> {
+    Err("a gravação de etapas ainda só funciona no Linux (X11)".into())
+}
+
+fn fechar_paineis(app: &AppHandle) {
+    for (rotulo, j) in app.webview_windows() {
+        if rotulo.starts_with("gravar-") {
+            let _ = j.close();
+        }
+    }
+}
+
+/// Fecha o painel sem gravar.
+pub fn cancelar(app: &AppHandle) {
+    fechar_paineis(app);
+    if PREPARO.lock().take().is_some() {
+        emitir(app, Estado::default());
+    }
+}
+
+pub fn painel(monitor: usize) -> Result<Painel, String> {
+    let p = PREPARO.lock();
+    let p = p.as_ref().ok_or("o painel já foi fechado")?;
+    let m = *p.monitores.get(monitor).ok_or("monitor inexistente")?;
+    Ok(Painel { monitor: m, monitores: p.monitores.clone(), painel: monitor == p.painel })
+}
+
+/// Print congelado de um monitor, em PNG.
+pub fn fundo(monitor: usize) -> Result<Vec<u8>, String> {
+    let recorte = {
+        let p = PREPARO.lock();
+        let p = p.as_ref().ok_or("o painel já foi fechado")?;
+        let m = *p.monitores.get(monitor).ok_or("monitor inexistente")?;
+        let (w, h) = (p.tela.width() as i32, p.tela.height() as i32);
+        let (x0, y0) = (m.x.clamp(0, w), m.y.clamp(0, h));
+        let (x1, y1) = ((m.x + m.w).clamp(0, w), (m.y + m.h).clamp(0, h));
+        image::imageops::crop_imm(&p.tela, x0 as u32, y0 as u32, (x1 - x0) as u32, (y1 - y0) as u32).to_image()
+    };
+    use image::ImageEncoder;
+    let mut png = vec![];
+    image::codecs::png::PngEncoder::new_with_quality(&mut png, image::codecs::png::CompressionType::Fast, image::codecs::png::FilterType::Sub)
+        .write_image(recorte.as_raw(), recorte.width(), recorte.height(), image::ExtendedColorType::Rgb8)
+        .map_err(|e| e.to_string())?;
+    Ok(png)
+}
+
+#[cfg(target_os = "linux")]
+pub fn iniciar(app: AppHandle, area: Area) -> Result<Estado, String> {
+    fechar_paineis(&app);
+    PREPARO.lock().take();
     let mut slot = SESSAO.lock();
     if slot.as_ref().is_some_and(|s| !s.thread.is_finished()) {
         return Err("já está gravando".into());
@@ -141,13 +276,13 @@ pub fn iniciar(app: AppHandle) -> Result<Estado, String> {
     let etapas: Arc<Mutex<Vec<Etapa>>> = Default::default();
     let (p, e, d, a) = (parar.clone(), etapas.clone(), pasta.clone(), app.clone());
     let thread = std::thread::spawn(move || {
-        if let Err(err) = gravar(tela, &a, &d, &e, &p) {
+        if let Err(err) = gravar(tela, area, &a, &d, &e, &p) {
             eprintln!("[coliseu] gravação: {err}");
         }
         // Parou por conta própria (tempo máximo ou erro): avisa a interface.
         if !p.load(Ordering::SeqCst) {
             let n = e.lock().len();
-            emitir(&a, Estado { ativa: false, etapas: n, limite: n >= MAX_ETAPAS, expirou: true });
+            emitir(&a, Estado { etapas: n, limite: n >= MAX_ETAPAS, expirou: true, ..Default::default() });
         }
     });
     *slot = Some(Sessao { parar, thread, pasta, inicio, etapas });
@@ -157,7 +292,7 @@ pub fn iniciar(app: AppHandle) -> Result<Estado, String> {
 }
 
 #[cfg(not(target_os = "linux"))]
-pub fn iniciar(_app: AppHandle) -> Result<Estado, String> {
+pub fn iniciar(_app: AppHandle, _area: Area) -> Result<Estado, String> {
     Err("a gravação de etapas ainda só funciona no Linux (X11)".into())
 }
 
@@ -241,11 +376,12 @@ struct Memoria {
 }
 
 #[cfg(target_os = "linux")]
-fn gravar(mut tela: x11::X11, app: &AppHandle, pasta: &std::path::Path, etapas: &Mutex<Vec<Etapa>>, parar: &AtomicBool) -> Result<(), String> {
+fn gravar(mut tela: x11::X11, area: Area, app: &AppHandle, pasta: &std::path::Path, etapas: &Mutex<Vec<Etapa>>, parar: &AtomicBool) -> Result<(), String> {
     use x11::Sinal;
     let comeco = Instant::now();
     let meu_pid = std::process::id();
-    let mut agenda: Option<Agenda> = Some(Agenda { gatilho: "início", quando: comeco, primeiro: comeco });
+    // O primeiro print espera o painel fechar (senão grava o próprio painel).
+    let mut agenda: Option<Agenda> = Some(Agenda { gatilho: "início", quando: comeco + Duration::from_millis(600), primeiro: comeco });
     let mut ultimo_evento = comeco;
     let mut ultima_tentativa = comeco;
     let mut mem = Memoria::default();
@@ -288,10 +424,10 @@ fn gravar(mut tela: x11::X11, app: &AppHandle, pasta: &std::path::Path, etapas: 
                 let gatilho = a.gatilho;
                 agenda = None;
                 ultima_tentativa = agora;
-                if !cheio && capturar(&tela, meu_pid, gatilho, pasta, etapas, &mut mem) {
+                if !cheio && capturar(&tela, area, meu_pid, gatilho, pasta, etapas, &mut mem) {
                     mem.ultima_linha = Some(Instant::now());
                     let n = etapas.lock().len();
-                    emitir(app, Estado { ativa: true, etapas: n, limite: n >= MAX_ETAPAS, expirou: false });
+                    emitir(app, Estado { ativa: true, etapas: n, limite: n >= MAX_ETAPAS, ..Default::default() });
                 }
             }
         }
@@ -302,10 +438,14 @@ fn gravar(mut tela: x11::X11, app: &AppHandle, pasta: &std::path::Path, etapas: 
 
 /// Tira o print da janela ativa e, se for etapa nova, põe no índice. Devolve se acrescentou uma linha.
 #[cfg(target_os = "linux")]
-fn capturar(tela: &x11::X11, meu_pid: u32, gatilho: &'static str, pasta: &std::path::Path, etapas: &Mutex<Vec<Etapa>>, mem: &mut Memoria) -> bool {
+fn capturar(tela: &x11::X11, area: Area, meu_pid: u32, gatilho: &'static str, pasta: &std::path::Path, etapas: &Mutex<Vec<Etapa>>, mem: &mut Memoria) -> bool {
     let Some(j) = tela.janela() else { return false };
-    // O Coliseu (este ou outro aberto) é onde você escreve o pedido: não entra.
-    if j.pid == meu_pid || j.app.to_lowercase().contains("coliseu") {
+    // O painel de escolha nunca entra (pode ainda estar fechando).
+    if j.pid == meu_pid && j.titulo.contains("gravar etapas") {
+        return false;
+    }
+    // Modo Janela: o Coliseu (este ou outro aberto) é onde você escreve o pedido, não entra.
+    if matches!(area, Area::Janela) && (j.pid == meu_pid || j.app.to_lowercase().contains("coliseu")) {
         return false;
     }
     let hora = chrono::Local::now().format("%H:%M:%S").to_string();
@@ -326,7 +466,11 @@ fn capturar(tela: &x11::X11, meu_pid: u32, gatilho: &'static str, pasta: &std::p
         return true;
     }
     mem.sensivel = None;
-    let Ok(mut img) = tela.print(j.id) else { return false };
+    let print = match area {
+        Area::Janela => tela.print(j.id),
+        Area::Retangulo { x, y, w, h } => tela.ret(x, y, w, h),
+    };
+    let Ok(mut img) = print else { return false };
     if img.width() > LARGURA {
         let h = img.height() * LARGURA / img.width();
         img = image::imageops::resize(&img, LARGURA, h, image::imageops::FilterType::Triangle);

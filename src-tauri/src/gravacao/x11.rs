@@ -173,12 +173,17 @@ impl X11 {
         if let [l, r, tp, b] = self.prop32(w, self.a_gtk_frame)[..] {
             (x, y, wd, ht) = (x + l as i32, y + tp as i32, wd - (l + r) as i32, ht - (tp + b) as i32);
         }
+        self.ret(x, y, wd, ht)
+    }
+
+    /// Print de um retângulo da tela (coordenadas da área de todos os monitores).
+    pub fn ret(&self, x: i32, y: i32, wd: i32, ht: i32) -> Result<RgbImage, String> {
         // Recorta na área da tela.
         let (x0, y0) = (x.max(0), y.max(0));
         let x1 = (x + wd).min(self.largura as i32);
         let y1 = (y + ht).min(self.altura as i32);
         if x1 - x0 < 16 || y1 - y0 < 16 {
-            return Err("janela fora da tela".into());
+            return Err("área fora da tela".into());
         }
         let (wd, ht) = ((x1 - x0) as u32, (y1 - y0) as u32);
         let img = self
@@ -197,5 +202,20 @@ impl X11 {
             *p = image::Rgb([img.data[o + 2], img.data[o + 1], img.data[o]]);
         }
         Ok(rgb)
+    }
+
+    /// Print de todos os monitores (para congelar a tela no painel).
+    pub fn tudo(&self) -> Result<RgbImage, String> {
+        self.ret(0, 0, self.largura as i32, self.altura as i32)
+    }
+
+    /// Onde está o mouse.
+    pub fn mouse(&self) -> (i32, i32) {
+        self.conn
+            .query_pointer(self.root)
+            .ok()
+            .and_then(|c| c.reply().ok())
+            .map(|r| (r.root_x as i32, r.root_y as i32))
+            .unwrap_or((0, 0))
     }
 }

@@ -263,7 +263,9 @@ export interface Transport {
   fsOpen(path: string): Promise<void>;
   fsReveal(path: string): Promise<void>;
   /** Gravar etapas da tela (docs/GRAVACAO_SPEC.md). */
-  gravacaoIniciar(): Promise<GravacaoEstado>;
+  /** Congela as telas e abre o painel (Seleção / Tela / Janela). */
+  gravacaoPreparar(): Promise<void>;
+  gravacaoCancelar(): Promise<void>;
   gravacaoParar(): Promise<GravacaoResultado>;
   gravacaoEstado(): Promise<GravacaoEstado>;
   onGravacao(cb: (e: GravacaoEstado) => void): void;
@@ -277,6 +279,8 @@ export interface Transport {
 
 export interface GravacaoEstado {
   ativa: boolean;
+  /** Painel aberto, esperando o modo e o ●. */
+  preparando: boolean;
   etapas: number;
   limite: boolean;
   expirou: boolean;
@@ -380,7 +384,8 @@ export const tauriTransport: Transport = {
   fsWrite: (path, text, mtime) => invoke("fs_write", { path, text, mtime }),
   fsOpen: (path) => invoke("fs_open", { path }),
   fsReveal: (path) => invoke("fs_reveal", { path }),
-  gravacaoIniciar: () => invoke("gravacao_iniciar"),
+  gravacaoPreparar: () => invoke("gravacao_preparar"),
+  gravacaoCancelar: () => invoke("gravacao_cancelar"),
   gravacaoParar: () => invoke("gravacao_parar"),
   gravacaoEstado: () => invoke("gravacao_estado"),
   onGravacao: (cb) => void listen<GravacaoEstado>("gravacao", (e) => cb(e.payload)),
@@ -594,9 +599,10 @@ function createWsTransport(): Transport {
     fsWrite: () => Promise.reject("disponível só no desktop"),
     fsOpen: () => Promise.reject("disponível só no desktop"),
     fsReveal: () => Promise.reject("disponível só no desktop"),
-    gravacaoIniciar: () => Promise.reject("disponível só no desktop"),
+    gravacaoPreparar: () => Promise.reject("disponível só no desktop"),
+    gravacaoCancelar: () => Promise.resolve(),
     gravacaoParar: () => Promise.reject("disponível só no desktop"),
-    gravacaoEstado: () => Promise.resolve({ ativa: false, etapas: 0, limite: false, expirou: false }),
+    gravacaoEstado: () => Promise.resolve({ ativa: false, preparando: false, etapas: 0, limite: false, expirou: false }),
     onGravacao: () => {},
     onGravacaoAtalho: () => {},
     updateCheck: () => Promise.resolve({ mode: "", current: "", supported: false, latest: null, changes: [], blocked: null }),

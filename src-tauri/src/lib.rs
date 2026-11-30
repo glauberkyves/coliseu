@@ -379,8 +379,29 @@ fn fs_reveal(st: State<AppState>, path: String) -> Res<()> {
 }
 
 #[tauri::command]
-fn gravacao_iniciar(app: AppHandle) -> Res<gravacao::Estado> {
-    gravacao::iniciar(app)
+async fn gravacao_preparar(app: AppHandle) -> Res<()> {
+    gravacao::preparar(&app)
+}
+
+#[tauri::command]
+fn gravacao_painel(monitor: usize) -> Res<gravacao::Painel> {
+    gravacao::painel(monitor)
+}
+
+#[tauri::command]
+async fn gravacao_fundo(monitor: usize) -> Res<tauri::ipc::Response> {
+    let png = tauri::async_runtime::spawn_blocking(move || gravacao::fundo(monitor)).await.map_err(err)??;
+    Ok(tauri::ipc::Response::new(png))
+}
+
+#[tauri::command]
+fn gravacao_cancelar(app: AppHandle) {
+    gravacao::cancelar(&app)
+}
+
+#[tauri::command]
+fn gravacao_iniciar(app: AppHandle, area: gravacao::Area) -> Res<gravacao::Estado> {
+    gravacao::iniciar(app, area)
 }
 
 #[tauri::command]
@@ -694,6 +715,10 @@ pub fn run() {
             fs_open,
             fs_reveal,
             update_check,
+            gravacao_preparar,
+            gravacao_painel,
+            gravacao_fundo,
+            gravacao_cancelar,
             gravacao_iniciar,
             gravacao_parar,
             gravacao_estado,

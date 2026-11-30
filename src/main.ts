@@ -725,14 +725,15 @@ const recording = new Set<string>();
 
 // ---------- Gravar etapas (docs/GRAVACAO_SPEC.md) ----------
 
-let grav = { ativa: false, etapas: 0, limite: false };
+let grav = { ativa: false, preparando: false, etapas: 0, limite: false };
 /** Terminal que recebe o índice: o ativo quando a gravação começou. */
 let gravTerm: string | null = null;
 let gravOcupado = false;
 
 function gravButton() {
   if (!api.native) return "";
-  if (!grav.ativa) return `<button class="icon" data-act="gravar" title="Gravar etapas da tela para o Claude (Ctrl+Shift+G)">${icon("record", 15)}</button>`;
+  if (!grav.ativa)
+    return `<button class="icon ${grav.preparando ? "on" : ""}" data-act="gravar" title="${grav.preparando ? "Cancelar" : "Gravar etapas da tela para o Claude (Ctrl+Shift+G)"}">${icon("record", 15)}</button>`;
   const n = `${grav.etapas} ${grav.etapas === 1 ? "etapa" : "etapas"}${grav.limite ? " (limite)" : ""}`;
   return `<button class="grav-on" data-act="gravar" title="Parar e colar o índice no terminal (Ctrl+Shift+G)">● ${n} · Parar</button>`;
 }
@@ -742,24 +743,24 @@ async function toggleGravacao() {
   gravOcupado = true;
   try {
     if (grav.ativa) await pararGravacao();
-    else await iniciarGravacao();
+    else if (grav.preparando) await api.gravacaoCancelar();
+    else await prepararGravacao();
   } finally {
     gravOcupado = false;
   }
 }
 
-async function iniciarGravacao() {
+/** Congela as telas e abre o painel; a gravação começa no ● do painel. */
+async function prepararGravacao() {
   const id = activePaneId();
   if (!id) return toast("Abra um terminal: é nele que o índice das etapas vai ser colado.");
-  try {
-    await api.gravacaoIniciar();
-  } catch (e) {
-    return toast(String(e));
-  }
   gravTerm = id;
-  grav = { ativa: true, etapas: 0, limite: false };
-  renderTabs();
-  api.notify("Gravando etapas", "Faça o que precisa mostrar. Ctrl+Shift+G para parar.", undefined, false, false);
+  try {
+    await api.gravacaoPreparar();
+  } catch (e) {
+    gravTerm = null;
+    toast(String(e));
+  }
 }
 
 async function pararGravacao() {
@@ -767,11 +768,11 @@ async function pararGravacao() {
   try {
     r = await api.gravacaoParar();
   } catch (e) {
-    grav = { ativa: false, etapas: 0, limite: false };
+    grav = { ativa: false, preparando: false, etapas: 0, limite: false };
     renderTabs();
     return toast(String(e));
   }
-  grav = { ativa: false, etapas: 0, limite: false };
+  grav = { ativa: false, preparando: false, etapas: 0, limite: false };
   renderTabs();
   if (!r.linha) return api.notify("Gravação parada", "Nada mudou na tela: nenhuma etapa gravada.", undefined, false, false);
   const alvo = gravTerm && term(gravTerm) ? gravTerm : activePaneId();
@@ -1715,7 +1716,9 @@ async function boot() {
         void pararGravacao().finally(() => (gravOcupado = false));
         return;
       }
-      grav = { ativa: e.ativa, etapas: e.etapas, limite: e.limite };
+      grav = { ativa: e.ativa, preparando: e.preparando, etapas: e.etapas, limite: e.limite };
+      // Painel fechado sem gravar: o terminal escolhido deixa de valer.
+      if (!e.ativa && !e.preparando && !e.etapas) gravTerm = null;
       renderTabs();
     });
   }

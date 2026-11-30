@@ -1,0 +1,97 @@
+/* Painel de "Gravar etapas" (docs/GRAVACAO_SPEC.md): sempre escuro, por cima da tela congelada. */
+:root { color-scheme: dark; }
+html, body {
+  margin: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: #000;
+  font-family: "Inter Variable", system-ui, sans-serif;
+  user-select: none;
+}
+body[data-modo="selecao"] { cursor: crosshair; }
+body[data-modo="tela"] { cursor: pointer; }
+
+.fundo { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.veu { position: fixed; inset: 0; background: rgba(0, 0, 0, 0.5); pointer-events: none; }
+.sel {
+  position: fixed;
+  outline: 2px solid #fff;
+  box-shadow: 0 0 0 200vmax rgba(0, 0, 0, 0.5);
+  pointer-events: none;
+}
+.sel[hidden], .veu[hidden], .tela-alvo[hidden] { display: none; }
+.tam {
+  position: absolute;
+  left: 0;
+  top: -30px;
+  padding: 3px 8px;
+  border-radius: 6px;
+  background: rgba(20, 20, 22, 0.9);
+  color: #fff;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.tela-alvo { position: fixed; inset: 0; border: 4px solid #a855f7; pointer-events: none; }
+
+.painel {
+  position: fixed;
+  left: 50%;
+  bottom: 72px;
+  transform: translateX(-50%);
+  width: 400px;
+  padding: 18px 20px 16px;
+  border-radius: 24px;
+  background: rgba(34, 34, 37, 0.97);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.55);
+  color: #f2f2f2;
+  cursor: default;
+}
+.painel button { font: inherit; color: inherit; cursor: pointer; }
+.fechar {
+  position: absolute;
+  top: -14px;
+  right: -14px;
+  width: 36px;
+  height: 36px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  border: 0;
+  background: #5a5a60;
+}
+.fechar:hover { background: #6e6e75; }
+.modos { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.modo {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 14px 6px 12px;
+  border: 0;
+  border-radius: 16px;
+  background: transparent;
+  font-size: 14px;
+  font-weight: 600;
+}
+.modo:hover { background: rgba(255, 255, 255, 0.08); }
+.modo.on { background: rgba(255, 255, 255, 0.18); }
+.rodape { display: flex; align-items: center; gap: 16px; margin-top: 14px; }
+.dica { flex: 1; margin: 0; font-size: 13px; line-height: 1.4; color: #c8c8cc; }
+.rec {
+  flex: none;
+  width: 62px;
+  height: 62px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  border: 4px solid #f2f2f2;
+  background: transparent;
+  padding: 0;
+}
+.rec i { width: 40px; height: 40px; border-radius: 50%; background: #e5484d; transition: transform 0.12s; }
+.rec:hover:not(:disabled) i { transform: scale(1.06); }
+.rec:disabled { opacity: 0.35; cursor: not-allowed; }
+.painel button:focus-visible { outline: 2px solid #a855f7; outline-offset: 2px; }
