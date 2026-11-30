@@ -29,6 +29,8 @@ pub struct X11 {
     largura: u16,
     altura: u16,
     ativa: Window,
+    /// Título atual da janela ativa: o Chrome regrava o título sem mudar o texto.
+    titulo: String,
     a_active: u32,
     a_name: u32,
     a_utf8: u32,
@@ -57,6 +59,7 @@ impl X11 {
             largura,
             altura,
             ativa: 0,
+            titulo: String::new(),
             a_active: atom("_NET_ACTIVE_WINDOW")?,
             a_name: atom("_NET_WM_NAME")?,
             a_utf8: atom("UTF8_STRING")?,
@@ -101,9 +104,19 @@ impl X11 {
             .unwrap_or_default()
     }
 
+    fn titulo_de(&self, w: Window) -> String {
+        let t = self.texto(w, self.a_name, self.a_utf8);
+        if t.is_empty() {
+            self.texto(w, AtomEnum::WM_NAME.into(), AtomEnum::STRING.into())
+        } else {
+            t
+        }
+    }
+
     /// Passa a ouvir as mudanças de título da janela que ficou ativa.
     fn seguir_ativa(&mut self) {
         self.ativa = self.prop32(self.root, self.a_active).first().copied().unwrap_or(0);
+        self.titulo = if self.ativa != 0 { self.titulo_de(self.ativa) } else { String::new() };
         if self.ativa != 0 {
             let _ = self
                 .conn
@@ -121,7 +134,12 @@ impl X11 {
                     out.push(Sinal::Janela);
                 }
                 Event::PropertyNotify(p) if p.window == self.ativa && (p.atom == self.a_name || p.atom == u32::from(AtomEnum::WM_NAME)) => {
-                    out.push(Sinal::Janela)
+                    // Só conta se o texto do título mudou de verdade.
+                    let t = self.titulo_de(self.ativa);
+                    if t != self.titulo {
+                        self.titulo = t;
+                        out.push(Sinal::Janela);
+                    }
                 }
                 Event::XinputRawButtonPress(b) => out.push(if (4..=7).contains(&b.detail) { Sinal::Scroll } else { Sinal::Clique }),
                 Event::XinputRawKeyPress(_) => out.push(Sinal::Tecla),
@@ -134,10 +152,7 @@ impl X11 {
 
     pub fn janela(&self) -> Option<Janela> {
         let w = self.prop32(self.root, self.a_active).first().copied().filter(|w| *w != 0)?;
-        let mut titulo = self.texto(w, self.a_name, self.a_utf8);
-        if titulo.is_empty() {
-            titulo = self.texto(w, AtomEnum::WM_NAME.into(), AtomEnum::STRING.into());
-        }
+        let titulo = self.titulo_de(w);
         // WM_CLASS = "instância\0Classe\0": a classe é o nome do app.
         let class = self.texto(w, AtomEnum::WM_CLASS.into(), AtomEnum::STRING.into());
         let app = class.split('\0').filter(|s| !s.is_empty()).last().unwrap_or("").to_owned();

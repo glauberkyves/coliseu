@@ -72,8 +72,26 @@ de foco. Biblioteca: `x11rb` (Rust puro).
   bits, que os projetos tipo Recall usam, foi testado e é grosso demais para
   telas de sistema: páginas com o mesmo layout e textos diferentes davam
   "iguais".)
-- Intervalo mínimo de 1 s entre prints guardados.
-- A janela do próprio Coliseu não é gravada (ela é onde você escreve o pedido).
+- A borda direita (1,5% da largura) fica fora da comparação: a barra de
+  rolagem aparece ao rolar e some depois.
+- Lembra as **últimas 8 imagens**: voltar a uma tela já gravada não gera
+  imagem nova, só uma linha "igual à etapa N" no índice (sem custo de imagem).
+- Intervalo mínimo de 1 s entre etapas.
+- Nenhuma janela do Coliseu é gravada (nem desta instância nem de outra): é
+  onde você escreve o pedido.
+- O título só conta como gatilho se o texto mudar (o Chrome regrava o título
+  sem mudar). Com vários eventos no mesmo print, o rótulo é o mais
+  informativo: início > janela > clique > digitação > scroll > tempo.
+
+## Janelas sensíveis
+
+Se o título ou o app da janela ativa tiver "token", "senha", "password",
+"secret", "credencial", "api key", "2fa", "código de recuperação" ou for um
+gerenciador de senhas (1Password, Bitwarden, KeePass, LastPass), **nem o
+print é tirado**: o índice ganha só a linha "— (não gravada: a janela parece
+ter senha ou token)". (Achado no primeiro teste real: a página de tokens do
+GitHub, com o token novo à mostra, entrou na gravação.) Não cobre dado
+sensível em página de título comum.
 
 ## Limites
 

@@ -31,6 +31,30 @@ const DIF_PONTO: u8 = 24;
 /// Cursor piscando ≈ 0,01%; uma palavra digitada ≈ 0,07%.
 const DIF_TELA: usize = 3;
 const GUARDAR_DIAS: u64 = 7;
+/// Quantas imagens guardadas o filtro lembra (voltar a uma tela já vista não gera imagem nova).
+const LEMBRAR: usize = 8;
+/// Janelas que não são gravadas: título ou app sugere senha, token ou chave.
+const SENSIVEL: &[&str] = &[
+    "token", "senha", "password", "passwd", "secret", "segredo", "credencia", "credential", "api key", "chave de api",
+    "2fa", "two-factor", "recovery code", "código de recupera", "1password", "bitwarden", "keepass", "lastpass",
+];
+
+fn sensivel(app: &str, titulo: &str) -> bool {
+    let t = format!("{app} {titulo}").to_lowercase();
+    SENSIVEL.iter().any(|p| t.contains(p))
+}
+
+/// Num print com vários eventos, fica o rótulo mais informativo.
+fn peso(gatilho: &str) -> u8 {
+    match gatilho {
+        "início" => 5,
+        "janela" => 4,
+        "clique" => 3,
+        "digitação" => 2,
+        "scroll" => 1,
+        _ => 0,
+    }
+}
 
 #[derive(Serialize, Clone)]
 #[serde(rename_all = "camelCase")]
@@ -40,7 +64,9 @@ pub struct Etapa {
     pub gatilho: &'static str,
     pub app: String,
     pub titulo: String,
+    /// "" quando a etapa não tem imagem (repetida ou não gravada: ver `nota`).
     pub arquivo: String,
+    pub nota: Option<String>,
 }
 
 #[derive(Serialize, Clone, Default)]
@@ -166,7 +192,8 @@ fn montar_indice(inicio: &chrono::DateTime<chrono::Local>, etapas: &[Etapa]) -> 
     );
     for e in etapas {
         let cel = |t: &str| t.replace('|', "/").replace('\n', " ");
-        s += &format!("| {} | {} | {} | {} | {} | {} |\n", e.n, e.hora, e.gatilho, cel(&e.app), cel(&e.titulo), e.arquivo);
+        let arquivo = e.nota.as_deref().map(|n| format!("— ({n})")).unwrap_or_else(|| e.arquivo.clone());
+        s += &format!("| {} | {} | {} | {} | {} | {} |\n", e.n, e.hora, e.gatilho, cel(&e.app), cel(&e.titulo), arquivo);
     }
     s
 }
@@ -183,8 +210,14 @@ fn mudou(a: &image::GrayImage, b: &image::GrayImage) -> bool {
     if a.dimensions() != b.dimensions() {
         return true;
     }
-    let n = a.as_raw().iter().zip(b.as_raw()).filter(|(x, y)| x.abs_diff(**y) > DIF_PONTO).count();
-    n * 10_000 > a.as_raw().len() * DIF_TELA
+    // Ignora a borda direita: a barra de rolagem aparece ao rolar e some depois.
+    let util = a.width() - a.width() * 3 / 200;
+    let n = a
+        .enumerate_pixels()
+        .zip(b.pixels())
+        .filter(|((x, _, p), q)| *x < util && p[0].abs_diff(q[0]) > DIF_PONTO)
+        .count();
+    n * 10_000 > (util * a.height()) as usize * DIF_TELA
 }
 
 /// Print agendado: espera um pouco depois do evento; eventos seguidos
@@ -195,6 +228,18 @@ struct Agenda {
     primeiro: Instant,
 }
 
+/// O que o filtro lembra entre os prints.
+#[derive(Default)]
+struct Memoria {
+    /// Tela da última linha do índice (imagem nova ou "igual à etapa N").
+    atual: Option<image::GrayImage>,
+    /// Últimas imagens guardadas: (etapa, miniatura).
+    vistas: std::collections::VecDeque<(usize, image::GrayImage)>,
+    /// Título da janela sensível da última linha (para não repetir o aviso).
+    sensivel: Option<String>,
+    ultima_linha: Option<Instant>,
+}
+
 #[cfg(target_os = "linux")]
 fn gravar(mut tela: x11::X11, app: &AppHandle, pasta: &std::path::Path, etapas: &Mutex<Vec<Etapa>>, parar: &AtomicBool) -> Result<(), String> {
     use x11::Sinal;
@@ -203,13 +248,15 @@ fn gravar(mut tela: x11::X11, app: &AppHandle, pasta: &std::path::Path, etapas: 
     let mut agenda: Option<Agenda> = Some(Agenda { gatilho: "início", quando: comeco, primeiro: comeco });
     let mut ultimo_evento = comeco;
     let mut ultima_tentativa = comeco;
-    let mut ultimo_salvo: Option<(Instant, image::GrayImage)> = None;
+    let mut mem = Memoria::default();
     let agendar = |agenda: &mut Option<Agenda>, gatilho: &'static str, espera: u64| {
         let agora = Instant::now();
         let quando = agora + Duration::from_millis(espera);
         match agenda {
             Some(a) => {
-                a.gatilho = gatilho;
+                if peso(gatilho) >= peso(a.gatilho) {
+                    a.gatilho = gatilho;
+                }
                 a.quando = quando.min(a.primeiro + MAX_ESPERA);
             }
             None => *agenda = Some(Agenda { gatilho, quando, primeiro: agora }),
@@ -234,19 +281,17 @@ fn gravar(mut tela: x11::X11, app: &AppHandle, pasta: &std::path::Path, etapas: 
         }
         let cheio = etapas.lock().len() >= MAX_ETAPAS;
         if let Some(a) = agenda.as_mut().filter(|a| a.quando <= agora) {
-            // Intervalo mínimo entre prints guardados.
-            if let Some(t) = ultimo_salvo.as_ref().map(|s| s.0).filter(|t| agora.duration_since(*t) < ENTRE_PRINTS) {
+            // Intervalo mínimo entre etapas.
+            if let Some(t) = mem.ultima_linha.filter(|t| agora.duration_since(*t) < ENTRE_PRINTS) {
                 a.quando = t + ENTRE_PRINTS;
             } else {
                 let gatilho = a.gatilho;
                 agenda = None;
                 ultima_tentativa = agora;
-                if !cheio {
-                    if let Some(h) = capturar(&tela, meu_pid, gatilho, pasta, etapas, ultimo_salvo.as_ref().map(|s| &s.1)) {
-                        ultimo_salvo = Some((Instant::now(), h));
-                        let n = etapas.lock().len();
-                        emitir(app, Estado { ativa: true, etapas: n, limite: n >= MAX_ETAPAS, expirou: false });
-                    }
+                if !cheio && capturar(&tela, meu_pid, gatilho, pasta, etapas, &mut mem) {
+                    mem.ultima_linha = Some(Instant::now());
+                    let n = etapas.lock().len();
+                    emitir(app, Estado { ativa: true, etapas: n, limite: n >= MAX_ETAPAS, expirou: false });
                 }
             }
         }
@@ -255,29 +300,59 @@ fn gravar(mut tela: x11::X11, app: &AppHandle, pasta: &std::path::Path, etapas: 
     Ok(())
 }
 
-/// Tira o print da janela ativa e guarda se mudou. Devolve a miniatura guardada.
+/// Tira o print da janela ativa e, se for etapa nova, põe no índice. Devolve se acrescentou uma linha.
 #[cfg(target_os = "linux")]
-fn capturar(tela: &x11::X11, meu_pid: u32, gatilho: &'static str, pasta: &std::path::Path, etapas: &Mutex<Vec<Etapa>>, anterior: Option<&image::GrayImage>) -> Option<image::GrayImage> {
-    let j = tela.janela()?;
-    // A janela do Coliseu é onde você escreve o pedido: não entra.
-    if j.pid == meu_pid {
-        return None;
+fn capturar(tela: &x11::X11, meu_pid: u32, gatilho: &'static str, pasta: &std::path::Path, etapas: &Mutex<Vec<Etapa>>, mem: &mut Memoria) -> bool {
+    let Some(j) = tela.janela() else { return false };
+    // O Coliseu (este ou outro aberto) é onde você escreve o pedido: não entra.
+    if j.pid == meu_pid || j.app.to_lowercase().contains("coliseu") {
+        return false;
     }
-    let mut img = tela.print(j.id).ok()?;
+    let hora = chrono::Local::now().format("%H:%M:%S").to_string();
+    let linha = |nota: Option<String>, arquivo: String| {
+        let mut lista = etapas.lock();
+        let n = lista.len() + 1;
+        lista.push(Etapa { n, hora: hora.clone(), gatilho, app: j.app.clone(), titulo: j.titulo.clone(), arquivo, nota });
+        n
+    };
+    // Senha, token, chave: nem tira o print. Fica só a linha no índice.
+    if sensivel(&j.app, &j.titulo) {
+        if mem.sensivel.as_deref() == Some(j.titulo.as_str()) {
+            return false;
+        }
+        linha(Some("não gravada: a janela parece ter senha ou token".into()), String::new());
+        mem.sensivel = Some(j.titulo.clone());
+        mem.atual = None;
+        return true;
+    }
+    mem.sensivel = None;
+    let Ok(mut img) = tela.print(j.id) else { return false };
     if img.width() > LARGURA {
         let h = img.height() * LARGURA / img.width();
         img = image::imageops::resize(&img, LARGURA, h, image::imageops::FilterType::Triangle);
     }
-    let h = mini(&img);
-    if anterior.is_some_and(|a| !mudou(a, &h)) {
-        return None;
+    let m = mini(&img);
+    if mem.atual.as_ref().is_some_and(|a| !mudou(a, &m)) {
+        return false;
     }
-    let mut lista = etapas.lock();
-    let n = lista.len() + 1;
+    // Voltou a uma tela já gravada: linha sem imagem, apontando a etapa igual.
+    if let Some(igual) = mem.vistas.iter().find(|(_, v)| !mudou(v, &m)).map(|(n, _)| *n) {
+        linha(Some(format!("igual à etapa {igual}")), String::new());
+        mem.atual = Some(m);
+        return true;
+    }
+    let n = etapas.lock().len() + 1;
     let arquivo = format!("{n:02}.png");
-    img.save(pasta.join(&arquivo)).ok()?;
-    lista.push(Etapa { n, hora: chrono::Local::now().format("%H:%M:%S").to_string(), gatilho, app: j.app, titulo: j.titulo, arquivo });
-    Some(h)
+    if img.save(pasta.join(&arquivo)).is_err() {
+        return false;
+    }
+    linha(None, arquivo);
+    mem.vistas.push_back((n, m.clone()));
+    if mem.vistas.len() > LEMBRAR {
+        mem.vistas.pop_front();
+    }
+    mem.atual = Some(m);
+    true
 }
 
 #[cfg(test)]
@@ -314,6 +389,14 @@ mod testes {
     }
 
     #[test]
+    fn barra_de_rolagem_nao_e_etapa() {
+        let a = pagina();
+        let mut b = a.clone();
+        pinta(&mut b, 1190, 0, 8, 320); // barra de rolagem aparecendo na borda direita
+        assert!(!mudou(&mini(&a), &mini(&b)));
+    }
+
+    #[test]
     fn palavra_digitada_e_etapa() {
         let a = pagina();
         let mut b = a.clone();
@@ -327,9 +410,23 @@ mod testes {
     #[test]
     fn indice_escapa_barras_do_titulo() {
         let inicio = chrono::Local::now();
-        let e = Etapa { n: 1, hora: "14:12:03".into(), gatilho: "clique", app: "Google-chrome".into(), titulo: "A | B".into(), arquivo: "01.png".into() };
+        let e = Etapa { n: 1, hora: "14:12:03".into(), gatilho: "clique", app: "Google-chrome".into(), titulo: "A | B".into(), arquivo: "01.png".into(), nota: None };
         let s = montar_indice(&inicio, &[e]);
         assert!(s.contains("| 1 | 14:12:03 | clique | Google-chrome | A / B | 01.png |"));
         assert!(s.contains("(1 etapa)"));
+    }
+
+    #[test]
+    fn janelas_sensiveis() {
+        assert!(sensivel("Google-chrome", "Personal Access Tokens (Classic) - Google Chrome"));
+        assert!(sensivel("Google-chrome", "Alterar senha · Banco"));
+        assert!(sensivel("KeePassXC", "Banco de dados"));
+        assert!(!sensivel("Google-chrome", "Pedido #889 · acme"));
+    }
+
+    #[test]
+    fn rotulo_mais_informativo_vence() {
+        assert!(peso("janela") > peso("scroll"));
+        assert!(peso("clique") > peso("digitação"));
     }
 }
