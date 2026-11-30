@@ -1555,3 +1555,18 @@ body.mobile .chat-cwd { display: none; }
   animation: rec-pulse 1.4s ease-in-out infinite;
 }
 #tabbar .grav-on:hover { border-color: var(--danger); }
+
+/* ---------- Navegador (docs/NAVEGADOR_SPEC.md) ---------- */
+.navc-list { display: flex; flex-direction: column; }
+.navc-item { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-bottom: 1px solid var(--border); }
+.navc-item:last-child { border-bottom: 0; }
+.navc-ic { width: 18px; flex: none; display: grid; place-items: center; color: var(--muted); }
+.navc-item.ok .navc-ic { color: var(--s-done); }
+.navc-txt { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.navc-txt small { color: var(--muted); font-size: 12px; }
+.navc-cmd { display: flex; align-items: center; gap: 6px; max-width: 55%; }
+.navc-cmd code { font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.navc-hint .nav-off svg { display: inline; vertical-align: -2px; }
+.nav-off { position: relative; display: inline-grid; place-items: center; color: var(--muted); margin-left: 4px; }
+.nav-off::after { content: ""; position: absolute; left: -1px; right: -1px; top: 50%; height: 1.5px; background: var(--danger); transform: rotate(-45deg); }
+#nav-box { display: flex; flex-direction: column; gap: 18px; }

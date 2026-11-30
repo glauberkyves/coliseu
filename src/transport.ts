@@ -53,6 +53,23 @@ export interface ClaudeInfo {
   subagents: SubAgent[];
   /** Contexto em uso (o que o /context mostra). Só Claude. */
   context?: ContextUse | null;
+  /** A extensão Claude in Chrome não conectou nesta sessão (docs/NAVEGADOR_SPEC.md). */
+  chromeOff?: boolean;
+}
+
+/** Verificação do navegador (docs/NAVEGADOR_SPEC.md). */
+export interface NavegadorCheck {
+  chrome: string | null;
+  versao: string | null;
+  versaoOk: boolean;
+  aberto: boolean;
+  depuracao: boolean;
+  mcp: boolean;
+  mcpAuto: boolean;
+  node: boolean;
+  extensao: boolean;
+  conector: boolean;
+  comando: string;
 }
 
 export interface ContextUse {
@@ -262,6 +279,10 @@ export interface Transport {
   fsWrite(path: string, text: string, mtime?: number): Promise<number>;
   fsOpen(path: string): Promise<void>;
   fsReveal(path: string): Promise<void>;
+  /** Navegador: Chrome DevTools MCP e extensão (docs/NAVEGADOR_SPEC.md). */
+  navegadorCheck(): Promise<NavegadorCheck>;
+  navegadorAbrirDepuracao(): Promise<void>;
+  navegadorMcpAdd(): Promise<void>;
   /** Gravar etapas da tela (docs/GRAVACAO_SPEC.md). */
   /** Congela as telas e abre o painel (Seleção / Tela / Janela). */
   gravacaoPreparar(): Promise<void>;
@@ -384,6 +405,9 @@ export const tauriTransport: Transport = {
   fsWrite: (path, text, mtime) => invoke("fs_write", { path, text, mtime }),
   fsOpen: (path) => invoke("fs_open", { path }),
   fsReveal: (path) => invoke("fs_reveal", { path }),
+  navegadorCheck: () => invoke("navegador_check"),
+  navegadorAbrirDepuracao: () => invoke("navegador_abrir_depuracao"),
+  navegadorMcpAdd: () => invoke("navegador_mcp_add"),
   gravacaoPreparar: () => invoke("gravacao_preparar"),
   gravacaoCancelar: () => invoke("gravacao_cancelar"),
   gravacaoParar: () => invoke("gravacao_parar"),
@@ -599,6 +623,9 @@ function createWsTransport(): Transport {
     fsWrite: () => Promise.reject("disponível só no desktop"),
     fsOpen: () => Promise.reject("disponível só no desktop"),
     fsReveal: () => Promise.reject("disponível só no desktop"),
+    navegadorCheck: () => Promise.reject("disponível só no desktop"),
+    navegadorAbrirDepuracao: () => Promise.reject("disponível só no desktop"),
+    navegadorMcpAdd: () => Promise.reject("disponível só no desktop"),
     gravacaoPreparar: () => Promise.reject("disponível só no desktop"),
     gravacaoCancelar: () => Promise.resolve(),
     gravacaoParar: () => Promise.reject("disponível só no desktop"),

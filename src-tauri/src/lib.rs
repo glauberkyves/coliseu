@@ -7,6 +7,7 @@ mod context;
 mod files;
 mod gravacao;
 mod notify;
+mod navegador;
 mod onboard;
 mod update;
 mod prs;
@@ -439,6 +440,21 @@ fn update_restart(app: AppHandle, st: State<AppState>) -> Res<()> {
 }
 
 #[tauri::command]
+async fn navegador_check() -> navegador::Check {
+    tauri::async_runtime::spawn_blocking(navegador::check).await.unwrap_or_default()
+}
+
+#[tauri::command]
+fn navegador_abrir_depuracao() -> Res<()> {
+    navegador::abrir_depuracao()
+}
+
+#[tauri::command]
+async fn navegador_mcp_add() -> Res<()> {
+    tauri::async_runtime::spawn_blocking(navegador::mcp_add).await.map_err(err)?
+}
+
+#[tauri::command]
 async fn setup_projects() -> Vec<String> {
     tauri::async_runtime::spawn_blocking(onboard::projects).await.unwrap_or_default()
 }
@@ -601,6 +617,9 @@ async fn terms_status() -> HashMap<String, TermStatus> {
                 if let Some(ci) = c.as_mut().filter(|ci| ci.kind == "claude" && ci.context.is_none()) {
                     ci.context = crate::context::for_session(&ci.session_id);
                 }
+                if let Some(ci) = c.as_mut().filter(|ci| ci.kind == "claude") {
+                    ci.chrome_off = navegador::extensao_desconectada(&ci.session_id);
+                }
                 Some((id, TermStatus { command: p.command, path: p.path, title: p.title, claude: c }))
             })
             .collect()
@@ -720,6 +739,9 @@ pub fn run() {
             fs_open,
             fs_reveal,
             update_check,
+            navegador_check,
+            navegador_abrir_depuracao,
+            navegador_mcp_add,
             gravacao_preparar,
             gravacao_painel,
             gravacao_fundo,

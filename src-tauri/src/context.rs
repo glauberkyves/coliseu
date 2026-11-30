@@ -91,6 +91,11 @@ pub fn transcript(session_id: &str) -> Option<PathBuf> {
     lookup(session_id, false)
 }
 
+/// Como `transcript`, mas para a leitura de status (não varre de novo a cada 1,5 s).
+pub fn transcript_status(session_id: &str) -> Option<PathBuf> {
+    lookup(session_id, true)
+}
+
 /// `remember_miss`: na leitura de status (a cada 1,5 s), uma sessão ainda sem
 /// arquivo não varre ~/.claude/projects de novo por 10 s.
 fn lookup(session_id: &str, remember_miss: bool) -> Option<PathBuf> {

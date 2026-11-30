@@ -55,6 +55,17 @@ fn found_tools() -> Vec<String> {
     v
 }
 
+/// Um comando existe no shell de login interativo do usuário (acha nvm, ~/.local/bin…).
+pub fn tem(cmd: &str) -> bool {
+    let shell = std::env::var("SHELL").unwrap_or_else(|_| "/bin/bash".into());
+    Command::new("timeout")
+        .args(["8", &shell, "-lic", &format!("command -v {cmd} >/dev/null 2>&1 && echo @@sim")])
+        .stdin(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .output()
+        .is_ok_and(|o| String::from_utf8_lossy(&o.stdout).contains("@@sim"))
+}
+
 fn ts_operator() -> bool {
     let Ok(o) = Command::new("timeout").args(["3", "tailscale", "debug", "prefs"]).output() else { return false };
     let user = std::env::var("USER").unwrap_or_default();

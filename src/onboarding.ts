@@ -2,7 +2,7 @@
 import "@fontsource/besley/600.css";
 import "./onboarding.css";
 import qrcode from "qrcode-generator";
-import { api, type Account, type Group, type SetupCheck } from "./transport";
+import { api, type Account, type Group, type NavegadorCheck, type SetupCheck } from "./transport";
 import { settings } from "./settings";
 import { Pane } from "./pane";
 import { esc } from "./labels";
@@ -174,7 +174,7 @@ const head = (emoji: string, title: string, lead: string, tag?: string) =>
 function welcome(el: HTMLElement) {
   el.append(head("👋", "Bem-vindo à arena.",
     "Em poucos passos o Coliseu fica pronto: conferimos o que falta neste PC, conectamos sua conta do Claude e criamos seu primeiro grupo. Leva uns três minutos."));
-  el.append(h(`<p class="ob-lead small">Os passos opcionais (GitHub e celular) podem ficar para depois. Tudo aqui também está em Configurações.</p>`));
+  el.append(h(`<p class="ob-lead small">Os passos opcionais (GitHub, navegador e celular) podem ficar para depois. Tudo aqui também está em Configurações.</p>`));
 }
 
 function tools(el: HTMLElement) {
@@ -343,6 +343,109 @@ function github(el: HTMLElement) {
       settings.prs.enabled = v;
       saveSettings();
     })));
+  }
+}
+
+// Navegador: o Claude usa o Chrome do usuário pelo Chrome DevTools MCP
+// (docs/NAVEGADOR_SPEC.md). Um item por vez; confere sozinho a cada 3 s.
+let nav: NavegadorCheck | null = null;
+
+async function navegador(el: HTMLElement) {
+  nav = await api.navegadorCheck().catch(() => null);
+  el.append(head("🌐", "O Claude no seu navegador.",
+    "Ele abre o seu Chrome (o de sempre, logado), testa fluxos, preenche formulários e investiga o console e a rede quando algo quebra.", "opcional"));
+  if (!nav) {
+    el.append(h(`<p class="ob-hint">Não deu para verificar o Chrome agora. Dá para fazer depois em Configurações → Navegador.</p>`));
+    return;
+  }
+  const c = nav;
+  const p = (html: string) => h(`<p class="ob-say">${html}</p>`);
+  const frag = (...n: Node[]) => {
+    const f = document.createDocumentFragment();
+    f.append(...n);
+    return f;
+  };
+  const botao = (texto: string, acao: () => void, primario = true) => {
+    const b = h(`<div class="ob-row"><button class="ob-btn ${primario ? "primary" : ""}" type="button"></button></div>`);
+    const btn = $("button", b) as HTMLButtonElement;
+    btn.textContent = texto;
+    btn.onclick = acao;
+    return b;
+  };
+  type Etapa = { done: boolean; title: string; doneTitle: string; body: () => Node };
+  const etapas: Etapa[] = [
+    {
+      done: c.versaoOk, title: c.chrome ? "Atualize o Chrome" : "Instale o Chrome",
+      doneTitle: `Chrome ${c.versao?.match(/\d+/)?.[0] ?? ""} pronto`,
+      body: () => c.chrome
+        ? frag(p(`O seu é o <b>${esc(c.versao ?? "")}</b>. Para o Claude usar o Chrome já aberto, precisa do 144 ou mais novo.`),
+          termLine("sudo apt update && sudo apt install -y --only-upgrade google-chrome-stable", () => !!nav?.versaoOk),
+          h(`<p class="ob-hint">Depois feche e abra o Chrome.</p>`))
+        : frag(p("Baixe o Chrome e instale. Depois volte aqui."), botao("Baixar o Chrome ↗", () => api.openUrl("https://www.google.com/chrome/"))),
+    },
+    {
+      done: c.depuracao, title: "Ligue a depuração remota", doneTitle: "Depuração remota ligada",
+      body: () => c.aberto
+        ? frag(
+          p("Na página que abrir no Chrome, ligue <b>Allow remote debugging</b>. É o que deixa o Claude usar o seu Chrome aberto. A cada conexão, o Chrome pede a sua permissão."),
+          botao("Abrir no Chrome", () => void api.navegadorAbrirDepuracao().catch(() => {})),
+          h(`<p class="ob-wait">⏳ Esperando a depuração ligar…</p>`))
+        : frag(p("Abra o Chrome. Esta tela confere sozinha quando ele estiver aberto."), h(`<p class="ob-wait">⏳ Esperando o Chrome abrir…</p>`)),
+    },
+    {
+      done: c.mcp && c.mcpAuto, title: "Ligue no Claude Code", doneTitle: "Ligado no Claude Code (todas as contas)",
+      body: () => {
+        if (!c.node) return p("Falta o Node.js (passo das ferramentas). Sem ele o Claude não roda o DevTools.");
+        if (c.mcp) return p(`Já existe, mas sem <code>--autoConnect</code> (abre um Chrome separado). Para usar o seu, rode: <code>${esc(c.comando)}</code>`);
+        const erro = h(`<p class="ob-err"></p>`).firstElementChild as HTMLElement;
+        const linha = h(`<div class="ob-row"><button class="ob-btn primary" type="button">Ligar</button></div>`).firstElementChild as HTMLElement;
+        const btn = $("button", linha) as HTMLButtonElement;
+        btn.onclick = async () => {
+          btn.disabled = true;
+          btn.textContent = "Ligando…";
+          erro.textContent = "";
+          try {
+            await api.navegadorMcpAdd();
+            nav = await api.navegadorCheck().catch(() => nav);
+            await paint();
+          } catch (e) {
+            btn.disabled = false;
+            btn.textContent = "Ligar";
+            erro.textContent = String(e);
+          }
+        };
+        return frag(p("Adiciona o Chrome DevTools ao Claude Code. Vale para todas as suas contas; as sessões novas já enxergam."), linha, erro);
+      },
+    },
+  ];
+  const cur = etapas.findIndex((x) => !x.done);
+  const list = document.createElement("div");
+  list.className = "ob-stages";
+  etapas.forEach((x, i) => {
+    if (x.done) {
+      const d = h(`<div class="ob-stage-done"><span>✓</span><span></span></div>`);
+      ($("span:last-child", d) as HTMLElement).textContent = x.doneTitle;
+      list.append(d);
+    } else if (i === cur) {
+      const card = h(`<div class="ob-card ob-stage"><div class="ob-stage-h"><span class="n">${i + 1}</span><b></b></div></div>`).firstElementChild as HTMLElement;
+      $("b", card).textContent = x.title;
+      card.append(x.body());
+      list.append(card);
+    }
+  });
+  const faltam = etapas.filter((x, i) => !x.done && i > cur).length;
+  if (cur < 0) {
+    list.append(h(`<p class="ob-say big">🎉 Pronto! Peça ao Claude: <i>"abra o meu sistema e veja os erros do console"</i>.</p>`));
+    list.append(h(`<p class="ob-hint flat">A extensão Claude in Chrome é opcional: ela só conecta na conta do Claude em que estiver logada. Detalhes em Configurações → Navegador.</p>`));
+  } else if (faltam) list.append(h(`<p class="ob-hint flat">+ ${faltam} passo${faltam > 1 ? "s" : ""} depois deste</p>`));
+  el.append(list);
+  // O que muda fora do app (Chrome, depuração) aparece sozinho.
+  if (cur >= 0) {
+    stepTimer = window.setInterval(async () => {
+      const antes = JSON.stringify(nav);
+      nav = await api.navegadorCheck().catch(() => nav);
+      if (JSON.stringify(nav) !== antes) void paint();
+    }, 3000);
   }
 }
 
@@ -546,6 +649,7 @@ async function done(el: HTMLElement) {
       ${ok(accs.accounts.length > 0, "Conta do Claude conectada", "Conta do Claude: depois, no rodapé da lateral")}
       ${ok(n > 0, `${n} grupo${n > 1 ? "s" : ""} criado${n > 1 ? "s" : ""}`, 'Grupo: fica o padrão "Projetos" na sua pasta pessoal')}
       ${ok(!!check.ghUser, "GitHub conectado", "GitHub: depois, em Configurações → Pull requests")}
+      ${ok(!!nav && nav.versaoOk && nav.depuracao && nav.mcp && nav.mcpAuto, "Claude no navegador", "Navegador: depois, em Configurações → Navegador")}
       ${ok(!!st?.enabled, "Celular ligado", "Celular: depois, em Configurações → Acesso remoto")}
     </div>
     <div class="ob-keys">
@@ -561,6 +665,7 @@ const steps: Step[] = [
   { id: "conta", render: account },
   { id: "grupo", render: group },
   { id: "github", render: github, optional: true },
+  { id: "navegador", render: navegador, optional: true },
   { id: "celular", render: phone, optional: true },
   { id: "avisos", render: notify },
   { id: "pronto", render: done, next: "Abrir o primeiro terminal" },

@@ -10,7 +10,7 @@ import "@fontsource/jetbrains-mono/400.css";
 import { loadSettings, openSettings, settings } from "./settings";
 import { openOnboarding, setupTerms, shouldOnboard } from "./onboarding";
 import { initUpdates } from "./update";
-import { accountById, accounts, initAccounts, rerenderFooter, setUsageListener, shortName } from "./accounts";
+import { accountById, accounts, activeId, initAccounts, rerenderFooter, setUsageListener, shortName } from "./accounts";
 import { bindPrsView, initPrs, prsConfigChanged, prsEnabled, render as renderPrs, totalCount, waitingCount } from "./prs";
 import type { Terminal } from "./transport";
 import { contextLevel, esc, fmtTokens, SHELLS, WAITING_LABEL } from "./labels";
@@ -537,7 +537,7 @@ function termItem(tid: string, title: string, cwd: string, active: boolean) {
   const acc = accountById(term(tid)?.account);
   const accTag = acc ? `<span class="acc-tag" title="Conta fixa: ${esc(acc.label)}">@${esc(shortName(acc))}</span>` : "";
   return `<li class="term ${active ? "active" : ""} t-${state}" data-tid="${tid}">
-    <div class="trow"><span class="tdot"></span><span class="ttitle" title="Duplo clique para renomear">${esc(title)}</span>${accTag}${badgeHtml(badge)}
+    <div class="trow"><span class="tdot"></span><span class="ttitle" title="Duplo clique para renomear">${esc(title)}</span>${accTag}${navAviso(tid)}${badgeHtml(badge)}
     <span class="tactions">
       <button class="icon" data-act="rename" title="Renomear (Ctrl+Shift+R)">${icon("pencil", 13)}</button>
       <button class="icon" data-act="close" title="Encerrar">${icon("x", 14)}</button>
@@ -553,6 +553,23 @@ function termItem(tid: string, title: string, cwd: string, active: boolean) {
       )
       .join("")}</ul>` : ""}
   </li>`;
+}
+
+/** Extensão Claude in Chrome sem conectar neste terminal (docs/NAVEGADOR_SPEC.md). */
+function navAviso(tid: string) {
+  const ci = status[tid]?.claude;
+  if (!api.native || !ci || ci.kind !== "claude") return "";
+  let motivo = "";
+  if (ci.chromeOff) {
+    motivo = "A extensão Claude in Chrome não conectou nesta sessão: ela deve estar logada em outra conta. O Chrome DevTools continua funcionando.";
+  } else {
+    const ext = settings.navegador.extensaoConta;
+    const conta = term(tid)?.account ?? activeId;
+    if (ext && conta && ext !== conta) {
+      motivo = `A extensão Claude in Chrome está na conta ${shortName(accountById(ext))}: neste terminal ela não conecta. O Chrome DevTools funciona.`;
+    }
+  }
+  return motivo ? `<span class="nav-off" title="${esc(motivo)}">${icon("globe", 12)}</span>` : "";
 }
 
 /** Claude/Codex viram símbolo; outros comandos ficam como selo de texto. */

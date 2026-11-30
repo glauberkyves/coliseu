@@ -58,6 +58,8 @@ export interface Settings {
   prs: PrSettings;
   /** Primeiros passos já vistos (docs/ONBOARDING_SPEC.md). */
   onboarding: { done: boolean };
+  /** Conta logada na extensão Claude in Chrome (docs/NAVEGADOR_SPEC.md). */
+  navegador: { extensaoConta: string | null };
 }
 
 export const DEFAULTS: Settings = {
@@ -75,6 +77,7 @@ export const DEFAULTS: Settings = {
   },
   ui: { showCodex: true, theme: "preto", termFont: "ubuntu", termFontSize: 15 },
   onboarding: { done: false },
+  navegador: { extensaoConta: null },
   prs: {
     enabled: true,
     // Vazios: a conta logada no `gh`, em todas as organizações.
@@ -104,6 +107,7 @@ export function loadSettings(raw: unknown) {
     notify: { ...DEFAULTS.notify, ...(r.notify ?? {}) },
     ui: { ...DEFAULTS.ui, ...(r.ui ?? {}) },
     onboarding: { ...DEFAULTS.onboarding, ...(r.onboarding ?? {}) },
+    navegador: { ...DEFAULTS.navegador, ...(r.navegador ?? {}) },
     prs: { ...DEFAULTS.prs, ...(r.prs ?? {}), events: { ...DEFAULTS.prs.events, ...(r.prs?.events ?? {}) } },
   };
 }
@@ -140,7 +144,7 @@ const toggle = (key: string, label: string, desc: string, on: boolean) => `
     <span class="sw"></span>
   </label>`;
 
-type Tab = "look" | "notify" | "sidebar" | "prs" | "remote";
+type Tab = "look" | "notify" | "sidebar" | "prs" | "browser" | "remote";
 let lastTab: Tab = "look";
 
 export function openSettings(groups: Group[], onClose: () => void, onChange: () => void = () => {}) {
@@ -170,7 +174,7 @@ export function openSettings(groups: Group[], onClose: () => void, onChange: () 
           <input type="number" min="9" max="28" step="1" data-key="ui:termFontSize" value="${ui.termFontSize}" /></label>
       </div>
       ${api.native ? `<div class="field"><div class="label">Primeiros passos</div>
-        <p class="hint" style="margin:0 0 8px">Ferramentas, conta, grupos, GitHub, celular e avisos, um passo de cada vez.</p>
+        <p class="hint" style="margin:0 0 8px">Ferramentas, conta, grupos, GitHub, navegador, celular e avisos, um passo de cada vez.</p>
         <button class="btn" data-act="onboarding" style="align-self:flex-start">Refazer os primeiros passos</button></div>
       <div class="field"><div class="label">Versão</div>
         <p class="hint" style="margin:0 0 8px" data-version>${esc(versionLine())}</p>
@@ -236,6 +240,10 @@ export function openSettings(groups: Group[], onClose: () => void, onChange: () 
       <label style="width: 220px"><span class="label">Atualizar a cada (minutos)</span>
         <input type="number" min="1" max="120" data-key="prs:intervalMin" value="${settings.prs.intervalMin}" /></label>
       <p class="hint">Usa o <code>gh</code> CLI com a conta logada nele. Busca as suas PRs abertas; com organizações, só nelas. Mais de uma conta do GitHub? Informe os logins.</p>`,
+    browser: `
+      <h3>Navegador</h3>
+      <p class="hint" style="margin:0">O Claude usa o seu Chrome (o de sempre, logado) para testar fluxos, preencher e investigar o console e a rede. O caminho principal é o <b>Chrome DevTools</b>, que funciona com qualquer conta do Claude.</p>
+      <div id="nav-box"><div class="hint">verificando…</div></div>`,
     remote: `
       <h3>Acesso remoto</h3>
       <p class="hint" style="margin:0">Abra o Coliseu no navegador do celular pela sua rede Tailscale: mesma sidebar, mesmos terminais.</p>
@@ -247,7 +255,12 @@ export function openSettings(groups: Group[], onClose: () => void, onChange: () 
     ["notify", "Notificações", "bell"],
     ["sidebar", "Sidebar", "panel"],
     ["prs", "Pull requests", "pr"],
-    ...(api.native ? ([["remote", "Acesso remoto", "phone"]] as [Tab, string, Parameters<typeof icon>[0]][]) : []),
+    ...(api.native
+      ? ([
+          ["browser", "Navegador", "globe"],
+          ["remote", "Acesso remoto", "phone"],
+        ] as [Tab, string, Parameters<typeof icon>[0]][])
+      : []),
   ];
 
   root.innerHTML = `<div class="backdrop"><div class="modal settings" tabindex="-1">
@@ -264,6 +277,7 @@ export function openSettings(groups: Group[], onClose: () => void, onChange: () 
   const m = root.querySelector<HTMLElement>(".modal")!;
   const body = m.querySelector<HTMLElement>(".spage-body")!;
   const close = () => {
+    pararNavegador();
     root.innerHTML = "";
     onClose();
   };
@@ -285,6 +299,8 @@ export function openSettings(groups: Group[], onClose: () => void, onChange: () 
       const list = el.value.split(",").map((x) => x.trim()).filter(Boolean);
       if (key === "prs:orgs") settings.prs.orgs = list;
       else settings.prs.logins = list;
+    } else if (key === "nav:extensaoConta") {
+      settings.navegador.extensaoConta = el.value || null;
     } else if (key === "prs:intervalMin") {
       settings.prs.intervalMin = Math.min(120, Math.max(1, Number(el.value) || DEFAULTS.prs.intervalMin));
     } else if (key === "prs:enabled" || key === "prs:notify" || key === "prs:notifyFocused") {
@@ -306,7 +322,9 @@ export function openSettings(groups: Group[], onClose: () => void, onChange: () 
     const tab = t.closest<HTMLElement>("[data-tab]")?.dataset.tab as Tab | undefined;
     if (tab) {
       lastTab = tab;
+      pararNavegador();
       body.innerHTML = pages()[tab];
+      if (tab === "browser") void loadNavegador(m);
       if (tab === "remote") void loadRemote(m);
       if (tab === "notify") void loadPushDevices(m);
       if (tab === "prs") void loadGhUser(m);
@@ -337,6 +355,23 @@ export function openSettings(groups: Group[], onClose: () => void, onChange: () 
         else hint.textContent = i.supported ? `${versionLine()} Você está na versão mais recente.` : versionLine();
       });
     }
+    if (act === "nav-check") void loadNavegador(m);
+    if (act === "nav-depuracao") void api.navegadorAbrirDepuracao().catch((err) => navErro(m, String(err)));
+    if (act === "nav-copiar") void api.clipboardWrite(t.closest<HTMLElement>("[data-cmd]")!.dataset.cmd!);
+    if (act === "nav-baixar") api.openUrl("https://www.google.com/chrome/");
+    if (act === "nav-mcp") {
+      const b = t.closest<HTMLButtonElement>("[data-act]")!;
+      b.disabled = true;
+      b.textContent = "Ligando…";
+      void api
+        .navegadorMcpAdd()
+        .then(() => loadNavegador(m))
+        .catch((err) => {
+          navErro(m, String(err));
+          b.disabled = false;
+          b.textContent = "Ligar";
+        });
+    }
     if (act === "onboarding") {
       close();
       window.dispatchEvent(new Event("coliseu:onboarding"));
@@ -355,6 +390,7 @@ export function openSettings(groups: Group[], onClose: () => void, onChange: () 
   if (lastTab === "remote") void loadRemote(m);
   if (lastTab === "notify") void loadPushDevices(m);
   if (lastTab === "prs") void loadGhUser(m);
+  if (lastTab === "browser") void loadNavegador(m);
   m.focus();
 }
 
@@ -397,6 +433,87 @@ async function loadGhUser(m: HTMLElement) {
   el.innerHTML = who
     ? `Conectado como <b>@${esc(who)}</b> (a conta logada no <code>gh</code>).`
     : `O <code>gh</code> não está instalado ou não tem login. Rode <code>gh auth login</code> no terminal, ou informe seus logins abaixo.`;
+}
+
+// ---------- Navegador (docs/NAVEGADOR_SPEC.md) ----------
+
+let navTimer = 0;
+
+function pararNavegador() {
+  window.clearInterval(navTimer);
+  navTimer = 0;
+}
+
+function navErro(m: HTMLElement, msg: string) {
+  const el = m.querySelector<HTMLElement>("#nav-erro");
+  if (el) el.textContent = msg;
+}
+
+const navItem = (ok: boolean, titulo: string, detalhe: string, acao = "") => `
+  <div class="navc-item ${ok ? "ok" : ""}">
+    <span class="navc-ic">${ok ? icon("check", 14) : "○"}</span>
+    <div class="navc-txt"><b>${titulo}</b><small>${detalhe}</small></div>
+    ${ok ? "" : acao}
+  </div>`;
+
+async function loadNavegador(m: HTMLElement) {
+  const [c, contas] = await Promise.all([api.navegadorCheck().catch(() => null), api.accountsList().catch(() => null)]);
+  const box = m.querySelector<HTMLElement>("#nav-box");
+  if (!box) return;
+  if (!c) {
+    box.innerHTML = `<p class="hint">Não deu para verificar agora.</p>`;
+    return;
+  }
+  const atualizar = "sudo apt install --only-upgrade google-chrome-stable";
+  const copiar = (cmd: string) =>
+    `<span class="navc-cmd" data-cmd="${esc(cmd)}"><code>${esc(cmd)}</code><button class="btn sm" data-act="nav-copiar">Copiar</button></span>`;
+  const pronto = c.versaoOk && c.depuracao && c.mcp && c.mcpAuto && c.node;
+  const conta = settings.navegador.extensaoConta;
+  box.innerHTML = `
+    <div class="field">
+      <div class="label">Chrome DevTools ${pronto ? `<span class="rs on">${icon("check", 13)} Pronto</span>` : ""}</div>
+      <div class="group-box navc-list">
+        ${navItem(
+          c.versaoOk,
+          "Chrome 144 ou mais novo",
+          c.versao ? esc(c.versao) : "Chrome não encontrado.",
+          c.chrome ? copiar(atualizar) : `<button class="btn sm" data-act="nav-baixar">Baixar o Chrome</button>`,
+        )}
+        ${navItem(
+          c.depuracao,
+          "Depuração remota ligada",
+          c.aberto ? "No Chrome, ligue <b>Allow remote debugging</b>. É o que deixa o Claude usar o Chrome já aberto." : "Abra o Chrome primeiro.",
+          c.aberto ? `<button class="btn sm" data-act="nav-depuracao">Abrir no Chrome</button>` : "",
+        )}
+        ${navItem(c.node, "Node.js", c.node ? "Encontrado." : "Necessário para rodar o DevTools (npx). Veja os Primeiros passos.")}
+        ${navItem(
+          c.mcp && c.mcpAuto,
+          "Ligado no Claude Code",
+          c.mcp && !c.mcpAuto
+            ? "Está sem <code>--autoConnect</code>: o Claude abre um Chrome separado, sem os seus logins."
+            : "Vale para todas as contas do Claude. As sessões novas já enxergam.",
+          c.mcp ? copiar(c.comando) : `<button class="btn sm primary" data-act="nav-mcp">Ligar</button>`,
+        )}
+      </div>
+      <p class="hint" id="nav-erro"></p>
+      <button class="btn" data-act="nav-check" style="align-self:flex-start">Verificar de novo</button>
+    </div>
+    <div class="field">
+      <div class="label">Extensão Claude in Chrome (opcional)</div>
+      <p class="hint" style="margin:0">${c.extensao ? (c.conector ? "Instalada e ligada ao Claude Code." : "Instalada. Rode <code>/chrome</code> num <code>claude</code> para ligar.") : "Não instalada. O DevTools já faz o mesmo."}
+        Ela só conecta quando está logada na <b>mesma conta</b> do <code>claude</code> do terminal.</p>
+      <label><span class="label">Conta logada na extensão</span>
+        <select data-key="nav:extensaoConta">
+          <option value="">Não uso a extensão</option>
+          ${(contas?.accounts ?? [])
+            .map((a) => `<option value="${esc(a.id)}" ${a.id === conta ? "selected" : ""}>${esc(a.alias || a.label)}</option>`)
+            .join("")}
+        </select></label>
+      <p class="hint navc-hint" style="margin:0">Nos terminais de outra conta aparece <span class="nav-off">${icon("globe", 12)}</span> riscado: lá a extensão não conecta e o Claude usa o DevTools.</p>
+    </div>`;
+  // Enquanto falta algo que se resolve fora do app (Chrome, depuração), confere sozinho.
+  pararNavegador();
+  if (!pronto) navTimer = window.setInterval(() => void loadNavegador(m), 3000);
 }
 
 // ---------- Acesso remoto ----------
