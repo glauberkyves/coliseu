@@ -108,6 +108,21 @@ Opcionais:
 
 ## Instalação
 
+### Pelo pacote pronto
+
+Baixe a versão mais recente em [Releases](https://github.com/kaleben/coliseu/releases/latest):
+
+```bash
+sudo apt install ./Coliseu_*_amd64.deb      # Ubuntu/Debian (instala o tmux junto)
+# ou: chmod +x Coliseu_*.AppImage && ./Coliseu_*.AppImage
+```
+
+O app avisa quando sai versão nova e se atualiza sozinho (no `.deb`, o sistema pede a
+senha). No Mac, use o `.app.tar.gz` da sua arquitetura; como o app não é assinado pela
+Apple, na primeira abertura use clique direito → Abrir.
+
+### A partir do código
+
 ```bash
 # 1. Dependências de sistema (Ubuntu/Debian)
 sudo apt install tmux build-essential curl wget file libssl-dev \
@@ -131,6 +146,9 @@ sudo apt install ./src-tauri/target/release/bundle/deb/Coliseu_*.deb
 ```
 
 Só quer o executável, sem gerar pacotes? Use `pnpm tauri build --no-bundle`.
+
+Compilado assim, o Coliseu avisa quando há commits novos no GitHub e se atualiza sozinho
+(`git pull` + build). Detalhes em [docs/UPDATE_SPEC.md](docs/UPDATE_SPEC.md).
 
 ### Usar pelo celular (opcional)
 

@@ -36,6 +36,21 @@
       "icons/128x128@2x.png",
       "icons/icon.icns",
       "icons/icon.ico"
-    ]
+    ],
+    "linux": {
+      "deb": {
+        "depends": [
+          "tmux"
+        ]
+      }
+    }
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IENDMkNCNkQ3MTc5NTZBN0IKUldSN2FwVVgxN1lzekpDVGV3Zmd4b0h2Tm16MGg3b2dwUVlpRmZzMTRJMHpyN1p6Rk5ib3AwZEQK",
+      "endpoints": [
+        "https://github.com/kaleben/coliseu/releases/latest/download/latest.json"
+      ]
+    }
   }
 }

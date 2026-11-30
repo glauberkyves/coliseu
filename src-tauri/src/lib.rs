@@ -378,8 +378,8 @@ fn fs_reveal(st: State<AppState>, path: String) -> Res<()> {
 }
 
 #[tauri::command]
-async fn update_check(fetch: bool) -> update::Info {
-    tauri::async_runtime::spawn_blocking(move || update::check(fetch)).await.unwrap_or_default()
+async fn update_check(app: AppHandle, fetch: bool) -> update::Info {
+    update::check(app, fetch).await
 }
 
 #[tauri::command]
@@ -589,6 +589,7 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_clipboard_manager::init())
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(state)
         .setup(|app| {
             if let (Some(p), Some(w)) = (config::profile(), app.get_webview_window("main")) {

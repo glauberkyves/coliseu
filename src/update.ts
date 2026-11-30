@@ -5,11 +5,18 @@ import { esc } from "./labels";
 const DISMISS_KEY = "coliseu-update-dismissed";
 const FIRST_CHECK = 20_000;
 const EVERY = 6 * 60 * 60 * 1000;
-const STAGES: [UpdateProgress["stage"], string][] = [
-  ["pull", "Baixando a versão nova"],
-  ["deps", "Instalando dependências"],
-  ["build", "Compilando (leva uns minutos)"],
-];
+const STAGES: Record<"git" | "release", [UpdateProgress["stage"], string][]> = {
+  git: [
+    ["pull", "Baixando a versão nova"],
+    ["deps", "Instalando dependências"],
+    ["build", "Compilando (leva uns minutos)"],
+  ],
+  release: [
+    ["download", "Baixando a versão nova"],
+    ["install", "Instalando (o sistema pode pedir sua senha)"],
+  ],
+};
+const stages = () => STAGES[info?.mode === "release" ? "release" : "git"];
 
 let card: HTMLElement | null = null;
 let info: UpdateInfo | null = null;
@@ -51,7 +58,7 @@ function offer(i: UpdateInfo) {
   const list = i.changes.slice(0, 5).map((c) => `<li>${esc(c)}</li>`).join("");
   const more = i.changes.length > 5 ? `<li class="more">e mais ${i.changes.length - 5}</li>` : "";
   const c = show(`
-    <div class="uc-head"><b>Nova versão do Coliseu</b><button class="uc-x" data-act="later" aria-label="Fechar">✕</button></div>
+    <div class="uc-head"><b>Nova versão do Coliseu${i.mode === "release" && i.latest ? ` (${esc(i.latest)})` : ""}</b><button class="uc-x" data-act="later" aria-label="Fechar">✕</button></div>
     ${list ? `<ul class="uc-changes">${list}${more}</ul>` : ""}
     ${i.blocked ? `<p class="uc-note">${esc(i.blocked)}</p>` : ""}
     <div class="uc-actions">
@@ -77,8 +84,9 @@ function progress(p: UpdateProgress) {
     if (p.line) line.textContent = p.line;
     return;
   }
-  const at = STAGES.findIndex(([s]) => s === p.stage);
-  const steps = STAGES.map(([, label], n) => `<li class="${n < at ? "done" : n === at ? "now" : ""}">${n < at ? "✓" : n === at ? "•" : "○"} ${label}</li>`).join("");
+  const list = stages();
+  const at = list.findIndex(([s]) => s === p.stage);
+  const steps = list.map(([, label], n) => `<li class="${n < at ? "done" : n === at ? "now" : ""}">${n < at ? "✓" : n === at ? "•" : "○"} ${label}</li>`).join("");
   const c = show(`
     <div class="uc-head"><b>Atualizando o Coliseu…</b></div>
     <ul class="uc-steps">${steps}</ul>
@@ -128,7 +136,7 @@ function failed(log: string) {
 async function start() {
   if (running) return;
   running = true;
-  progress({ stage: "pull", line: null, error: null });
+  progress({ stage: stages()[0][0], line: null, error: null });
   try {
     await api.updateRun();
   } catch (e) {
@@ -151,7 +159,8 @@ export async function checkForUpdate(manual = false): Promise<UpdateInfo | null>
 /** Linha da versão para as configurações. */
 export function versionLine(): string {
   if (!info) return "…";
-  if (!info.supported) return `Commit ${info.current || "desconhecido"}. A atualização automática funciona quando o Coliseu é compilado a partir do código (git clone).`;
+  if (info.mode === "release") return `Versão ${info.current}.`;
+  if (!info.supported) return `${info.current ? `Commit ${info.current}` : "Versão de desenvolvimento"}. A atualização automática funciona no Coliseu instalado por pacote ou compilado a partir do código (git clone).`;
   return `Commit ${info.current}.`;
 }
 

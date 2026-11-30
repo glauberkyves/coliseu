@@ -270,6 +270,8 @@ export interface Transport {
 }
 
 export interface UpdateInfo {
+  /** git: compilado do código; release: pacote instalado (GitHub Releases). */
+  mode: "git" | "release" | "";
   current: string;
   supported: boolean;
   latest: string | null;
@@ -278,7 +280,7 @@ export interface UpdateInfo {
 }
 
 export interface UpdateProgress {
-  stage: "pull" | "deps" | "build" | "ready" | "error";
+  stage: "pull" | "deps" | "build" | "download" | "install" | "ready" | "error";
   line: string | null;
   error: string | null;
 }
@@ -567,7 +569,7 @@ function createWsTransport(): Transport {
     fsWrite: () => Promise.reject("disponível só no desktop"),
     fsOpen: () => Promise.reject("disponível só no desktop"),
     fsReveal: () => Promise.reject("disponível só no desktop"),
-    updateCheck: () => Promise.resolve({ current: "", supported: false, latest: null, changes: [], blocked: null }),
+    updateCheck: () => Promise.resolve({ mode: "", current: "", supported: false, latest: null, changes: [], blocked: null }),
     updateRun: () => Promise.reject("disponível só no desktop"),
     updateRestart: () => Promise.reject("disponível só no desktop"),
     onUpdateProgress: () => {},

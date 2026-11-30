@@ -1,51 +1,71 @@
-# Atualização pelo git — spec
+# Atualização — spec
 
-O Coliseu é instalado clonando o repositório e compilando. Quando chega um commit
-novo no ramo do GitHub que o código local segue, o app do PC mostra um cartão no
-canto oferecendo atualizar. Atualizar = `git pull` + dependências + build, e
-reiniciar o app (os terminais continuam no tmux).
+Quando sai uma versão nova, o app do PC mostra um cartão no canto oferecendo
+atualizar. Há dois modos, escolhidos sozinhos pelo jeito que o Coliseu foi
+instalado:
+
+| Modo | Quem | De onde vem a versão nova | Atualizar = |
+|------|------|---------------------------|-------------|
+| **release** | instalou pelo `.deb`, AppImage ou `.app` (Mac) | GitHub Releases (`latest.json`), versões marcadas com tag `v*` | baixar o pacote assinado e instalar (no `.deb` o sistema pede a senha via `pkexec`) |
+| **git** | compilou a partir do código (`git clone` + `pnpm tauri build`) | commits novos no ramo que o código segue (`@{u}`) | `git pull` + dependências + build |
+
+Nos dois, depois de instalar: "Reiniciar agora" abre a versão nova e fecha a
+atual; as sessões do tmux continuam.
 
 ## Quando oferece
 
-- Só no app do PC compilado em release (`…/target/release/coliseu`), nunca no
-  celular nem no `tauri dev`.
-- O executável guarda o commit de onde foi compilado (`build.rs` →
-  `COLISEU_COMMIT`).
-- 20 s depois de abrir e a cada 6 h: `git fetch` no código (sem pedir senha:
-  `GIT_TERMINAL_PROMPT=0`, ssh em `BatchMode`). Há atualização quando o upstream
-  do ramo atual (`@{u}`, ex.: `origin/main`) é diferente do commit compilado e
-  descende dele.
-- "Depois" esconde aquela versão; o cartão volta quando chegar outra mais nova.
-- Configurações → Aparência → "Versão": mostra o commit e tem "Procurar
+- Só no app do PC, nunca no celular nem no `tauri dev`.
+- 20 s depois de abrir e a cada 6 h. "Depois" esconde aquela versão; o cartão
+  volta quando chegar outra mais nova.
+- Configurações → Aparência → "Versão": mostra a versão/commit e tem "Procurar
   atualização".
+- **git**: o executável guarda o commit de onde foi compilado (`build.rs` →
+  `COLISEU_COMMIT`). `git fetch` sem pedir senha (`GIT_TERMINAL_PROMPT=0`, ssh
+  em `BatchMode`). Há atualização quando o upstream é diferente do commit
+  compilado e descende dele. Com mudanças não commitadas ou commits locais fora
+  do GitHub, o cartão explica e não oferece o botão.
+- **release**: o plugin `tauri-plugin-updater` lê
+  `https://github.com/kaleben/coliseu/releases/latest/download/latest.json`,
+  confere a assinatura com a chave pública do `tauri.conf.json` e escolhe o
+  pacote pelo tipo instalado (`linux-x86_64-deb`, `linux-x86_64-appimage`,
+  `darwin-aarch64-app`…).
 
 ## O cartão
 
-1. **Nova versão** — até 5 títulos de commits novos (+ "e mais N"),
-   [Atualizar] [Depois].
-2. **Atualizando** — Baixando → Instalando dependências → Compilando (uns
-   minutos), com a última linha do log. Dá para continuar usando os terminais.
-3. **Pronto** — [Reiniciar agora] [Depois]. Reiniciar abre o executável novo e
-   fecha o atual; as sessões do tmux continuam.
-4. **Erro** — as últimas linhas do log, [Copiar log] [Fechar]. Log completo em
+1. **Nova versão** (com o número, no modo release) — até 5 mudanças (+ "e mais
+   N"), [Atualizar] [Depois].
+2. **Atualizando** — git: Baixando → Instalando dependências → Compilando;
+   release: Baixando (MB) → Instalando. Os terminais continuam usáveis.
+3. **Pronto** — [Reiniciar agora] [Depois].
+4. **Erro** — final do log, [Copiar log] [Fechar]. No modo git, log completo em
    `<config>/update.log`.
 
-## Quando não atualiza sozinho
+## Publicar uma versão
 
-Se o código tem mudanças não commitadas ou commits que não estão no GitHub, o
-cartão explica e não oferece o botão (para não perder trabalho local).
+```bash
+./scripts/release.sh 0.2.0
+```
+
+Ajusta a versão em `package.json`, `tauri.conf.json` e `Cargo.toml`, cria a tag
+`v0.2.0` com os commits desde a versão anterior como notas e envia. O workflow
+`.github/workflows/release.yml` compila no GitHub (Ubuntu 22.04: `.deb` +
+AppImage; Mac: aarch64 e x86_64), assina com o segredo
+`TAURI_SIGNING_PRIVATE_KEY` e publica o Release com o `latest.json`.
+
+A chave privada fica em `~/.tauri/coliseu.key` (e no segredo do GitHub). Sem
+ela não há como publicar atualizações para quem já instalou: guarde uma cópia.
 
 ## Backend (`update.rs`)
 
-- `update_check(fetch)` → `{ current, supported, latest, changes, blocked }`.
-- `update_run()` → roda em segundo plano, com o PATH do shell de login do
-  usuário (pnpm/cargo/nvm): `git pull --ff-only`, `pnpm install
-  --frozen-lockfile` (e do `sidecar/`), `CARGO_TARGET_DIR=<target do executável>
-  pnpm tauri build --no-bundle`. Emite `update-progress {stage, line, error}`.
-- `update_restart()` → abre o executável novo (após 2 s, para liberar a porta do
-  celular) e fecha o app.
+- `update_check(fetch)` → `{ mode, current, supported, latest, changes, blocked }`.
+- `update_run()` → git: script com o PATH do shell de login (pnpm/cargo/nvm);
+  release: `download_and_install` do plugin. Emite `update-progress {stage,
+  line, error}`.
+- `update_restart()` → abre o executável novo após 2 s (libera a porta do
+  celular) e fecha o app. AppImage: relança `$APPIMAGE`.
 
 ## Fora do escopo
 
-Instalação pelo `.deb`/AppImage (não há como recompilar sem o código) e
-atualização assinada pelo plugin updater do Tauri.
+Windows, assinatura/notarização da Apple (o Mac mostra o aviso de app não
+verificado na primeira abertura) e o modo chat nos pacotes (o `sidecar/` só
+existe no código).

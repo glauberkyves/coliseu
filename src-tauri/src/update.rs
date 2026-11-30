@@ -1,17 +1,24 @@
-//! Atualização pelo git: confere se o ramo do GitHub tem commits novos, roda
-//! pull + dependências + build e reinicia o app. Ver docs/UPDATE_SPEC.md.
+//! Atualização em dois modos (docs/UPDATE_SPEC.md):
+//! - git: compilado a partir do código → pull + dependências + build.
+//! - release: instalado por pacote (.deb, AppImage, .app) → baixa a versão
+//!   assinada do GitHub Releases pelo plugin updater do Tauri.
 use serde::Serialize;
 use std::{
     io::{BufRead, BufReader, Write},
     path::PathBuf,
     process::{Command, Stdio},
-    sync::atomic::{AtomicBool, Ordering},
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Mutex,
+    },
 };
 use tauri::{AppHandle, Emitter};
 
 /// Commit de onde este executável foi compilado ("" fora de um clone git).
 const BUILT: &str = env!("COLISEU_COMMIT");
 static RUNNING: AtomicBool = AtomicBool::new(false);
+/// Versão encontrada no GitHub Releases, guardada entre a conferência e o "Atualizar".
+static PENDING: Mutex<Option<tauri_plugin_updater::Update>> = Mutex::new(None);
 
 fn repo() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).parent().map(PathBuf::from).unwrap_or_default()
@@ -46,11 +53,13 @@ fn git(args: &[&str]) -> Option<String> {
 #[derive(Serialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct Info {
-    /// Commit do executável (curto).
+    /// "git" | "release" | "" (sem atualização: tauri dev, binário solto).
+    pub mode: String,
+    /// Commit curto (git) ou versão (release).
     pub current: String,
-    /// Compilado de um clone git com upstream: dá para conferir.
+    /// Dá para conferir atualizações.
     pub supported: bool,
-    /// Commit novo do upstream, se houver atualização.
+    /// Commit ou versão nova, se houver atualização.
     pub latest: Option<String>,
     /// Títulos dos commits novos (mais novo primeiro).
     pub changes: Vec<String>,
@@ -58,14 +67,49 @@ pub struct Info {
     pub blocked: Option<String>,
 }
 
-pub fn check(fetch: bool) -> Info {
-    let mut i = Info { current: BUILT.chars().take(7).collect(), ..Default::default() };
-    if BUILT.is_empty() || cfg!(debug_assertions) || exe().is_none() {
+/// Compilado a partir de um clone git (o executável está no target do código).
+fn git_mode() -> bool {
+    !BUILT.is_empty() && !cfg!(debug_assertions) && exe().is_some() && repo().join(".git").exists()
+}
+
+pub async fn check(app: AppHandle, fetch: bool) -> Info {
+    if git_mode() {
+        return tauri::async_runtime::spawn_blocking(move || git_check(fetch)).await.unwrap_or_default();
+    }
+    let mut i = Info { current: app.package_info().version.to_string(), ..Default::default() };
+    // Só pacotes instalados (deb, AppImage, app): é o tipo que diz o que baixar.
+    if cfg!(debug_assertions) || tauri::utils::platform::bundle_type().is_none() {
         return i;
     }
+    i.mode = "release".into();
+    i.supported = true;
+    if !fetch {
+        return i;
+    }
+    use tauri_plugin_updater::UpdaterExt;
+    let Ok(updater) = app.updater() else { return i };
+    if let Ok(Some(u)) = updater.check().await {
+        i.latest = Some(u.version.clone());
+        i.changes = u
+            .body
+            .as_deref()
+            .unwrap_or_default()
+            .lines()
+            .map(|l| l.trim().trim_start_matches(['-', '*', '•']).trim().to_owned())
+            .filter(|l| !l.is_empty() && !l.starts_with('#'))
+            .take(30)
+            .collect();
+        *PENDING.lock().unwrap() = Some(u);
+    }
+    i
+}
+
+fn git_check(fetch: bool) -> Info {
+    let mut i = Info { current: BUILT.chars().take(7).collect(), ..Default::default() };
     if git(&["rev-parse", "--abbrev-ref", "@{u}"]).is_none() {
         return i;
     }
+    i.mode = "git".into();
     i.supported = true;
     if fetch {
         let _ = git(&["-c", "http.lowSpeedLimit=1000", "-c", "http.lowSpeedTime=20", "fetch", "--quiet"]);
@@ -90,7 +134,7 @@ pub fn check(fetch: bool) -> Info {
 #[derive(Serialize, Clone, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct Progress {
-    /// pull | deps | build | ready | error
+    /// git: pull | deps | build — release: download | install — e ready | error
     pub stage: String,
     pub line: Option<String>,
     pub error: Option<String>,
@@ -112,19 +156,55 @@ fn user_path() -> String {
     format!("{found}:{}:{own}", cargo.display())
 }
 
+fn finish(app: &AppHandle, r: Result<(), String>) {
+    RUNNING.store(false, Ordering::SeqCst);
+    let p = match r {
+        Ok(()) => Progress { stage: "ready".into(), ..Default::default() },
+        Err(e) => Progress { stage: "error".into(), error: Some(e), ..Default::default() },
+    };
+    let _ = app.emit("update-progress", p);
+}
+
 pub fn run(app: AppHandle) -> Result<(), String> {
-    let (target, _) = exe().ok_or("este Coliseu não foi compilado a partir do código")?;
+    if git_mode() {
+        let (target, _) = exe().ok_or("executável não encontrado")?;
+        if RUNNING.swap(true, Ordering::SeqCst) {
+            return Err("a atualização já está rodando".into());
+        }
+        std::thread::spawn(move || {
+            let r = build(&app, &target);
+            finish(&app, r);
+        });
+        return Ok(());
+    }
+    let u = PENDING.lock().unwrap().clone().ok_or("procure a atualização de novo")?;
     if RUNNING.swap(true, Ordering::SeqCst) {
         return Err("a atualização já está rodando".into());
     }
-    std::thread::spawn(move || {
-        let r = build(&app, &target);
-        RUNNING.store(false, Ordering::SeqCst);
-        let p = match r {
-            Ok(()) => Progress { stage: "ready".into(), ..Default::default() },
-            Err(e) => Progress { stage: "error".into(), error: Some(e), ..Default::default() },
+    tauri::async_runtime::spawn(async move {
+        let emit = |app: &AppHandle, stage: &str, line: Option<String>| {
+            let _ = app.emit("update-progress", Progress { stage: stage.into(), line, ..Default::default() });
         };
-        let _ = app.emit("update-progress", p);
+        emit(&app, "download", None);
+        let (a1, a2) = (app.clone(), app.clone());
+        let (mut got, mut shown) = (0u64, u64::MAX);
+        let mb = |b: u64| format!("{:.1}", b as f64 / 1_048_576.0).replace('.', ",");
+        let r = u
+            .download_and_install(
+                move |chunk, total| {
+                    got += chunk as u64;
+                    // Uma linha por MB, para não inundar a interface.
+                    if got >> 20 != shown {
+                        shown = got >> 20;
+                        let of = total.map(|t| format!(" de {} MB", mb(t))).unwrap_or_default();
+                        emit(&a1, "download", Some(format!("{} MB{of}", mb(got))));
+                    }
+                },
+                move || emit(&a2, "install", None),
+            )
+            .await
+            .map_err(|e| e.to_string());
+        finish(&app, r);
     });
     Ok(())
 }
@@ -180,8 +260,15 @@ echo "@@stage build"; pnpm tauri build --no-bundle"#;
 /// Abre o executável novo (depois que este fechar e liberar a porta do celular).
 pub fn restart(app: &AppHandle) -> Result<(), String> {
     use std::os::unix::process::CommandExt;
-    let (target, name) = exe().ok_or("executável não encontrado")?;
-    let bin = target.join("release").join(name);
+    // AppImage: o executável roda de uma montagem temporária; o arquivo é $APPIMAGE.
+    let bin = match std::env::var_os("APPIMAGE") {
+        Some(a) => PathBuf::from(a),
+        None => {
+            let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+            // No Linux, depois de trocar o arquivo, o link de /proc vira "coliseu (deleted)".
+            PathBuf::from(exe.to_string_lossy().trim_end_matches(" (deleted)"))
+        }
+    };
     Command::new("sh")
         .args(["-c", "sleep 2; exec \"$0\"", &bin.to_string_lossy()])
         .stdin(Stdio::null())
