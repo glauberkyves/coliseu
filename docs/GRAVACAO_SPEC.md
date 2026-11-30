@@ -1,0 +1,112 @@
+# Gravar etapas — spec
+
+Quando você precisa mostrar ao Claude algo que acontece fora do terminal
+(navegador, outro app, várias telas seguidas), o Coliseu grava as etapas
+sozinho: tira print da janela ativa sempre que algo muda e, ao parar, cola no
+terminal um índice. O Claude abre só as imagens que precisar.
+
+**Por que economiza tokens:** gravar não gasta nada (tudo fica no PC). Só
+gasta o que entra na conversa: o índice (~150 tokens) e cada imagem que o
+Claude abrir (~800–1.200 tokens, janela reduzida a 1.280 px de largura).
+
+Primeira versão: **Linux com X11**. Mac e Wayland ficam para depois (ver o
+fim). A captura fica isolada (`gravacao/x11.rs`) para outra plataforma entrar
+sem mexer no resto.
+
+## Como se usa
+
+1. **Gravar**: botão ⏺ na barra de abas ou o atalho global **Ctrl+Shift+G**
+   (funciona com o Coliseu em segundo plano). O terminal ativo no momento é o
+   que vai receber o índice.
+2. Você faz o que precisa em qualquer programa. Aviso do sistema ao começar:
+   "Gravando etapas — Ctrl+Shift+G para parar". No Coliseu, o botão vira
+   "● 7 etapas · Parar".
+3. **Parar**: o mesmo botão ou atalho. O Coliseu cola no terminal, **sem
+   Enter**, uma linha:
+   `Gravei 7 etapas da tela em ~/.cache/coliseu/gravacoes/2026-11-30-1412/indice.md (abra só as imagens que precisar)`
+   Você escreve o pedido e envia. Aviso: "7 etapas gravadas".
+4. Sem nenhuma etapa (nada mudou), não cola nada e avisa.
+
+## O índice (`indice.md`)
+
+```markdown
+# Etapas gravadas — 30/11 14:12 a 14:14 (7 etapas)
+Imagens nesta pasta. Abra só as que precisar.
+
+| # | Hora | Gatilho | App | Título da janela | Arquivo |
+|---|------|---------|-----|------------------|---------|
+| 1 | 14:12:03 | início | Google-chrome | Login · acme | 01.png |
+| 2 | 14:12:19 | clique | Google-chrome | Pedido #889 · acme | 02.png |
+| 3 | 14:12:40 | tempo | Google-chrome | Erro 500 · acme | 03.png |
+```
+
+App = `WM_CLASS`; título = `_NET_WM_NAME`. Só a hora das teclas é usada
+(gatilho "digitação"), **nunca qual tecla** — nada do que você digita é gravado.
+
+## Gatilhos (modelo do Screenpipe)
+
+Um evento **agenda** um print; o print acontece depois de um tempo de espera
+(para pegar o resultado da ação, não o meio dela). Eventos seguidos reagendam
+(debounce), mas nunca passam de 2 s de espera desde o primeiro.
+
+| Gatilho | Sinal no X11 | Print após |
+|---------|--------------|------------|
+| início | ao começar a gravar | na hora |
+| janela | `_NET_ACTIVE_WINDOW` mudou na raiz, ou o `_NET_WM_NAME` da janela ativa mudou (o navegador troca o título ao navegar) | 300 ms |
+| clique | XInput2 `RawButtonPress` (botões 1–3) | 400 ms |
+| digitação | XInput2 `RawKeyPress` | 500 ms sem teclas |
+| scroll | XInput2 `RawButtonPress` (botões 4–7) | 400 ms sem scroll |
+| tempo | nenhum evento há 5 s | a cada 5 s |
+
+Os eventos XInput2 "raw" chegam de todas as janelas sem precisar de root nem
+de foco. Biblioteca: `x11rb` (Rust puro).
+
+## Filtro de repetidos
+
+- O print é da **janela ativa** (o retângulo dela na tela, com a moldura),
+  reduzido para no máximo 1.280 px de largura, salvo em PNG.
+- Antes de guardar, calcula um dHash de 64 bits (imagem 9×8 em cinza). Se a
+  distância para o **último print guardado** for ≤ 4 bits, descarta.
+- Intervalo mínimo de 1 s entre prints guardados.
+- A janela do próprio Coliseu não é gravada (ela é onde você escreve o pedido).
+
+## Limites
+
+- Até **60 etapas** por gravação. Ao chegar no limite, para de guardar e o
+  botão mostra "60 etapas (limite)".
+- Para sozinha depois de **30 minutos**.
+- Gravações com mais de 7 dias são apagadas ao abrir o Coliseu.
+- Pasta: `~/.cache/coliseu/gravacoes/<data-hora>/` (perfil separado:
+  `~/.cache/coliseu-<perfil>/…`).
+
+## Backend
+
+- `gravacao/mod.rs`: estado (gravando, pasta, etapas, terminal alvo), agenda
+  dos gatilhos, filtro, limites, índice. Emite `gravacao` `{ ativa, etapas,
+  limite }` para a interface.
+- `gravacao/x11.rs`: conexão X11 própria numa thread: janela ativa e título,
+  eventos XInput2 raw, captura (`GetImage` na raiz no retângulo da janela).
+- Comandos: `gravacao_iniciar(termId)`, `gravacao_parar()` → `{ pasta,
+  etapas, linha }`, `gravacao_estado()`.
+- Atalho global: `tauri-plugin-global-shortcut` (Ctrl+Shift+G). No app, o
+  front chama iniciar/parar com o terminal ativo e, ao parar, cola a linha no
+  terminal com bracketed paste (`ESC[200~ … ESC[201~`), sem Enter.
+
+## Interface
+
+- Botão ⏺ na barra de abas (só no app do PC). Gravando: vermelho, "● N etapas ·
+  Parar".
+- Sem X11 (Wayland) ou sem terminal ativo: o botão explica num toast e não
+  grava.
+- Avisos do sistema ao começar e ao parar (o usuário está em outro app).
+
+## Fora do escopo (por enquanto)
+
+- **Mac**: mesmos gatilhos com `CGEventTap` + ScreenCaptureKit; pede as
+  permissões "Gravação de Tela" e "Monitoramento de Entrada". Sem assinatura
+  da Apple, o Mac pode pedir de novo a cada atualização.
+- **Wayland**: não deixa ouvir cliques de outros apps; print só pelo portal
+  (com pedido de permissão). Seria só o gatilho "tempo" + filtro.
+- Texto da tela (acessibilidade/OCR) junto com cada print.
+- Lista de apps que nunca são gravados (ex.: gerenciador de senhas).
+- O Claude pedir um print sozinho ("ver a tela agora").
