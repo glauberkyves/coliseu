@@ -128,7 +128,7 @@ async function iniciar() {
   if (!pronto() || iniciando) return;
   iniciando = true;
   render();
-  const area = est.modo === "janela" || !est.ret ? { modo: "janela" } : { modo: "retangulo", ...est.ret };
+  const area = est.modo === "janela" || !est.ret ? { modo: "janela" } : { modo: "retangulo", ...est.ret, tela: est.modo === "tela" };
   try {
     await invoke("gravacao_iniciar", { area });
   } catch (e) {
@@ -185,8 +185,11 @@ async function boot() {
     <div class="sel" hidden><span class="tam"></span></div>
     <div class="tela-alvo" hidden></div>
     ${info.painel ? painelHtml() : ""}`;
+  // A janela nasce escondida: só aparece com o print congelado já desenhado (sem piscar cinza).
+  await $<HTMLImageElement>(".fundo").decode().catch(() => {});
   bind();
   render();
+  await invoke("gravacao_mostrar", { monitor: idx });
   await listen<Estado>("gravacao-painel", (e) => {
     est = e.payload;
     render();

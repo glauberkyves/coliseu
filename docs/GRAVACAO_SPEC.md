@@ -37,7 +37,7 @@ sem mexer no resto.
 
 ```markdown
 # Etapas gravadas — 30/11 14:12 a 14:14 (7 etapas)
-Imagens nesta pasta. Abra só as que precisar.
+Modo: Seleção — 2560×76 em 0,0. Imagens nesta pasta. Abra só as que precisar.
 
 | # | Hora | Gatilho | App | Título da janela | Arquivo |
 |---|------|---------|-----|------------------|---------|
@@ -127,7 +127,8 @@ sensível em página de título comum.
 ## Painel
 
 - Uma janela sem moldura por monitor (`gravar-N`, página `gravar.html`), em
-  tela cheia e sempre por cima, com o print congelado daquele monitor
+  tela cheia e sempre por cima, fundo preto, que só aparece depois de desenhar
+  o print congelado daquele monitor (`gravacao_mostrar`; senão pisca cinza)
   (`gravacao_fundo`, PNG em binário) escurecido. O painel só aparece na do
   monitor do mouse; o estado (modo, retângulo) vai entre elas por evento
   (`gravacao-painel`).

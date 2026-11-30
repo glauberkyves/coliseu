@@ -88,7 +88,25 @@ pub enum Area {
     /// Acompanha a janela ativa.
     Janela,
     /// Retângulo fixo (Seleção ou Tela), na área de todos os monitores.
-    Retangulo { x: i32, y: i32, w: i32, h: i32 },
+    Retangulo {
+        x: i32,
+        y: i32,
+        w: i32,
+        h: i32,
+        /// Escolhido como monitor inteiro (modo Tela), não arrastado.
+        #[serde(default)]
+        tela: bool,
+    },
+}
+
+impl Area {
+    /// Para o cabeçalho do índice: quem lê sabe o que foi gravado.
+    fn descricao(&self) -> String {
+        match *self {
+            Area::Janela => "Janela (acompanha a janela em foco)".into(),
+            Area::Retangulo { x, y, w, h, tela } => format!("{} — {w}×{h} em {x},{y}", if tela { "Tela" } else { "Seleção" }),
+        }
+    }
 }
 
 #[derive(Serialize, Clone, Copy)]
@@ -131,6 +149,7 @@ struct Sessao {
     pasta: PathBuf,
     inicio: chrono::DateTime<chrono::Local>,
     etapas: Arc<Mutex<Vec<Etapa>>>,
+    area: Area,
 }
 
 static SESSAO: Mutex<Option<Sessao>> = Mutex::new(None);
@@ -208,6 +227,10 @@ pub fn preparar(app: &AppHandle) -> Result<(), String> {
             .position(m.x as f64, m.y as f64)
             .inner_size(m.w as f64, m.h as f64)
             .focused(i == painel)
+            // Escondida até o print congelado aparecer (senão pisca cinza): ver `mostrar`.
+            .visible(false)
+            // Fundo preto: o primeiro quadro, antes do navegador desenhar, não pisca branco.
+            .background_color(tauri::window::Color(0, 0, 0, 255))
             .build();
         match janela {
             Ok(j) => {
@@ -241,6 +264,17 @@ pub fn cancelar(app: &AppHandle) {
     fechar_paineis(app);
     if PREPARO.lock().take().is_some() {
         emitir(app, Estado::default());
+    }
+}
+
+/// A janela do painel já desenhou o print congelado: pode aparecer.
+pub fn mostrar(app: &AppHandle, monitor: usize) {
+    if let Some(j) = app.get_webview_window(&format!("gravar-{monitor}")) {
+        let _ = j.show();
+        let _ = j.set_fullscreen(true);
+        if PREPARO.lock().as_ref().is_some_and(|p| p.painel == monitor) {
+            let _ = j.set_focus();
+        }
     }
 }
 
@@ -295,7 +329,7 @@ pub fn iniciar(app: AppHandle, area: Area) -> Result<Estado, String> {
             emitir(&a, Estado { etapas: n, limite: n >= MAX_ETAPAS, expirou: true, ..Default::default() });
         }
     });
-    *slot = Some(Sessao { parar, thread, pasta, inicio, etapas });
+    *slot = Some(Sessao { parar, thread, pasta, inicio, etapas, area });
     let st = Estado { ativa: true, ..Default::default() };
     emitir(&app, st.clone());
     Ok(st)
@@ -318,7 +352,7 @@ pub fn parar(app: &AppHandle) -> Result<Resultado, String> {
         return Ok(Resultado { pasta, etapas: 0, linha: String::new() });
     }
     let indice = s.pasta.join("indice.md");
-    std::fs::write(&indice, montar_indice(&s.inicio, &etapas)).map_err(|e| e.to_string())?;
+    std::fs::write(&indice, montar_indice(&s.inicio, &etapas, &s.area)).map_err(|e| e.to_string())?;
     let home = crate::config::home().to_string_lossy().into_owned();
     let mostra = indice.to_string_lossy().replacen(&home, "~", 1);
     let n = etapas.len();
@@ -326,14 +360,15 @@ pub fn parar(app: &AppHandle) -> Result<Resultado, String> {
     Ok(Resultado { pasta, etapas: n, linha })
 }
 
-fn montar_indice(inicio: &chrono::DateTime<chrono::Local>, etapas: &[Etapa]) -> String {
+fn montar_indice(inicio: &chrono::DateTime<chrono::Local>, etapas: &[Etapa], area: &Area) -> String {
     let fim = etapas.last().map(|e| e.hora.as_str()).unwrap_or("");
     let mut s = format!(
-        "# Etapas gravadas — {} a {} ({} {})\nImagens nesta pasta. Abra só as que precisar.\n\n| # | Hora | Gatilho | App | Título da janela | Arquivo |\n|---|------|---------|-----|------------------|---------|\n",
+        "# Etapas gravadas — {} a {} ({} {})\nModo: {}. Imagens nesta pasta. Abra só as que precisar.\n\n| # | Hora | Gatilho | App | Título da janela | Arquivo |\n|---|------|---------|-----|------------------|---------|\n",
         inicio.format("%d/%m %H:%M:%S"),
         fim,
         etapas.len(),
-        if etapas.len() == 1 { "etapa" } else { "etapas" }
+        if etapas.len() == 1 { "etapa" } else { "etapas" },
+        area.descricao()
     );
     for e in etapas {
         let cel = |t: &str| t.replace('|', "/").replace('\n', " ");
@@ -478,7 +513,7 @@ fn capturar(tela: &x11::X11, area: Area, meu_pid: u32, gatilho: &'static str, pa
     mem.sensivel = None;
     let print = match area {
         Area::Janela => tela.print(j.id),
-        Area::Retangulo { x, y, w, h } => tela.ret(x, y, w, h),
+        Area::Retangulo { x, y, w, h, .. } => tela.ret(x, y, w, h),
     };
     let Ok(mut img) = print else { return false };
     if img.width() > LARGURA {
@@ -565,7 +600,8 @@ mod testes {
     fn indice_escapa_barras_do_titulo() {
         let inicio = chrono::Local::now();
         let e = Etapa { n: 1, hora: "14:12:03".into(), gatilho: "clique", app: "Google-chrome".into(), titulo: "A | B".into(), arquivo: "01.png".into(), nota: None };
-        let s = montar_indice(&inicio, &[e]);
+        let s = montar_indice(&inicio, &[e], &Area::Retangulo { x: 0, y: 0, w: 2560, h: 76, tela: false });
+        assert!(s.contains("Modo: Seleção — 2560×76 em 0,0."));
         assert!(s.contains("| 1 | 14:12:03 | clique | Google-chrome | A / B | 01.png |"));
         assert!(s.contains("(1 etapa)"));
     }
