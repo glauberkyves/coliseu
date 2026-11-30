@@ -54,6 +54,12 @@ servidor na nuvem: ele lê os arquivos que o Claude Code já grava e deixa as se
 - Pedidos de permissão, perguntas e planos viram cartões com botões; volte ao terminal quando quiser.
 - Ditado por voz: no PC, um botão usa o `/voice` do próprio Claude Code; no celular, o reconhecimento de voz do navegador (o texto fica no campo para você revisar).
 
+**Gravar etapas para o Claude** (Linux/X11)
+- **Ctrl+Shift+G** de qualquer programa abre um painel: grave uma **seleção**, uma **tela** ou a **janela em foco**.
+- O Coliseu tira print sozinho quando algo muda (clique, troca de janela, pausa na digitação, scroll) e descarta telas repetidas.
+- Ao parar, cola no terminal um índice das etapas: o Claude abre só as imagens que precisar, e gravar não gasta token.
+- Janelas com senha ou token no título não são gravadas. Detalhes em [docs/GRAVACAO_SPEC.md](docs/GRAVACAO_SPEC.md).
+
 **Pull requests**
 - Suas PRs abertas no GitHub num painel, separadas entre "aguardando você", "aguardando reviewer" e "sem pendências", com status de revisão e de CI.
 
