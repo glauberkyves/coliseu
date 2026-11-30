@@ -63,6 +63,9 @@ jobs:
 
       - run: pnpm install --frozen-lockfile
 
+      # Modo chat: agent.mjs + Agent SDK num arquivo só, levado como recurso do pacote.
+      - run: pnpm --dir sidecar install --frozen-lockfile && pnpm build:sidecar
+
       - uses: tauri-apps/tauri-action@v1
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

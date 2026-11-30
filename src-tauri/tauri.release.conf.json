@@ -1,3 +1,6 @@
 {
-  "bundle": { "createUpdaterArtifacts": true }
+  "bundle": {
+    "createUpdaterArtifacts": true,
+    "resources": { "../sidecar/dist/agent.mjs": "sidecar/agent.mjs" }
+  }
 }

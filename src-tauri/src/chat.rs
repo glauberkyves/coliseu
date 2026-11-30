@@ -22,7 +22,7 @@ use std::{
     },
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
-use tauri::{AppHandle, Emitter};
+use tauri::{AppHandle, Emitter, Manager};
 
 #[derive(Serialize, Clone, Debug)]
 #[serde(rename_all = "camelCase")]
@@ -73,12 +73,19 @@ pub fn init(app: &AppHandle) {
 }
 
 /// Pasta do processo auxiliar: $COLISEU_SIDECAR_DIR, ao lado do projeto do
-/// executável (target/<perfil>/coliseu → ../../../sidecar), ou a do build.
+/// executável (target/<perfil>/coliseu → ../../../sidecar), a dos recursos do
+/// pacote instalado (.deb/AppImage/.app: agent.mjs num arquivo só, feito pelo
+/// `pnpm build:sidecar`), ou a do build.
 fn sidecar_dir() -> PathBuf {
     if let Some(d) = std::env::var_os("COLISEU_SIDECAR_DIR") {
         return PathBuf::from(d);
     }
     if let Some(d) = std::env::current_exe().ok().and_then(|e| Some(e.parent()?.join("../../../sidecar"))) {
+        if d.join("agent.mjs").exists() {
+            return d;
+        }
+    }
+    if let Some(d) = APP.get().and_then(|a| a.path().resource_dir().ok()).map(|r| r.join("sidecar")) {
         if d.join("agent.mjs").exists() {
             return d;
         }

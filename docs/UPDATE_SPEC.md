@@ -66,6 +66,12 @@ ela não há como publicar atualizações para quem já instalou: guarde uma có
 
 ## Fora do escopo
 
-Windows, assinatura/notarização da Apple (o Mac mostra o aviso de app não
-verificado na primeira abertura) e o modo chat nos pacotes (o `sidecar/` só
-existe no código).
+Windows e assinatura/notarização da Apple (o Mac mostra o aviso de app não
+verificado na primeira abertura).
+
+## Modo chat nos pacotes
+
+O `sidecar/agent.mjs` e o Agent SDK viram um arquivo só (`pnpm build:sidecar`,
+esbuild, ~1,5 MB) que vai como recurso do pacote (`tauri.release.conf.json`).
+O `chat.rs` procura na pasta de recursos do app instalado. Usa o `claude` e o
+Node do PC (o SDK não leva a própria cópia do Claude Code).

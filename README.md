@@ -118,7 +118,7 @@ sudo apt install ./Coliseu_*_amd64.deb      # Ubuntu/Debian (instala o tmux junt
 ```
 
 O app avisa quando sai versão nova e se atualiza sozinho (no `.deb`, o sistema pede a
-senha). No Mac, use o `.app.tar.gz` da sua arquitetura; como o app não é assinado pela
+senha). O modo chat vem no pacote e usa o Node e o Claude Code instalados no PC. No Mac, use o `.app.tar.gz` da sua arquitetura; como o app não é assinado pela
 Apple, na primeira abertura use clique direito → Abrir.
 
 ### A partir do código
