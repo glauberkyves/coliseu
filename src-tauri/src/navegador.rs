@@ -18,12 +18,22 @@ const EXTENSAO: &str = "fcoeoabgfenejglbffodgkkbkcdhcgfn";
 const MCP_NOME: &str = "chrome-devtools";
 const MCP_CMD: &str = "claude mcp add chrome-devtools --scope user -- npx chrome-devtools-mcp@latest --autoConnect";
 /// Binários do Chrome e a pasta de dados de cada um.
+#[cfg(not(target_os = "macos"))]
 const CHROMES: &[(&str, &str)] = &[
     ("google-chrome", "google-chrome"),
     ("google-chrome-stable", "google-chrome"),
     ("chromium", "chromium"),
     ("chromium-browser", "chromium"),
 ];
+#[cfg(target_os = "macos")]
+const CHROMES: &[(&str, &str)] = &[
+    ("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", "Google/Chrome"),
+    ("/Applications/Chromium.app/Contents/MacOS/Chromium", "Chromium"),
+];
+#[cfg(not(target_os = "macos"))]
+const PROCESSOS: &[&str] = &["chrome", "chromium"];
+#[cfg(target_os = "macos")]
+const PROCESSOS: &[&str] = &["Google Chrome", "Chromium"];
 
 #[derive(Serialize, Default)]
 #[serde(rename_all = "camelCase")]
@@ -61,8 +71,14 @@ fn maior(versao: &str) -> Option<u32> {
     versao.split_whitespace().find(|p| p.chars().next().is_some_and(|c| c.is_ascii_digit()))?.split('.').next()?.parse().ok()
 }
 
+#[cfg(not(target_os = "macos"))]
 fn dados(pasta: &str) -> PathBuf {
     home().join(".config").join(pasta)
+}
+
+#[cfg(target_os = "macos")]
+fn dados(pasta: &str) -> PathBuf {
+    home().join("Library/Application Support").join(pasta)
 }
 
 /// O Chrome grava a porta em DevToolsActivePort; o arquivo pode sobrar, então confere a porta.
@@ -96,9 +112,9 @@ pub fn check() -> Check {
             c.versao = Some(versao);
             pasta
         }
-        None => "google-chrome",
+        None => CHROMES[0].1,
     };
-    c.aberto = ["chrome", "chromium"]
+    c.aberto = PROCESSOS
         .iter()
         .any(|n| Command::new("pgrep").args(["-x", n]).stdout(Stdio::null()).status().is_ok_and(|s| s.success()));
     c.depuracao = depuracao(pasta);
@@ -112,8 +128,27 @@ pub fn check() -> Check {
 /// Abre a tela da depuração remota no Chrome já aberto (é onde se liga).
 pub fn abrir_depuracao() -> Result<(), String> {
     let (bin, _, _) = chrome().ok_or("Chrome não encontrado")?;
+    abrir_no_chrome(bin, "chrome://inspect/#remote-debugging")
+}
+
+#[cfg(not(target_os = "macos"))]
+fn abrir_no_chrome(bin: &str, url: &str) -> Result<(), String> {
     Command::new(bin)
-        .arg("chrome://inspect/#remote-debugging")
+        .arg(url)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+/// No Mac o executável de dentro do .app abriria outra instância: o `open -a` entrega a URL ao Chrome já aberto.
+#[cfg(target_os = "macos")]
+fn abrir_no_chrome(bin: &str, url: &str) -> Result<(), String> {
+    let app = bin.split_once(".app/").map_or(bin.to_owned(), |(a, _)| format!("{a}.app"));
+    Command::new("open")
+        .args(["-a", &app, url])
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
@@ -128,11 +163,8 @@ pub fn mcp_add() -> Result<(), String> {
         return Ok(());
     }
     let shell = std::env::var("SHELL").unwrap_or_else(|_| "/bin/bash".into());
-    let o = Command::new("timeout")
-        .args(["60", &shell, "-lic", &format!("{MCP_CMD} 2>&1")])
-        .stdin(Stdio::null())
-        .output()
-        .map_err(|e| e.to_string())?;
+    let o = crate::platform::output_timeout(Command::new(&shell).args(["-lic", &format!("{MCP_CMD} 2>&1")]), Duration::from_secs(60))
+        .ok_or("o claude não respondeu em 60 s")?;
     if mcp().0 {
         return Ok(());
     }

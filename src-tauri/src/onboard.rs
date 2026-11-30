@@ -62,12 +62,9 @@ fn found_tools() -> Vec<String> {
 /// Um comando existe no shell de login interativo do usuário (acha nvm, ~/.local/bin…).
 pub fn tem(cmd: &str) -> bool {
     let shell = std::env::var("SHELL").unwrap_or_else(|_| "/bin/bash".into());
-    Command::new("timeout")
-        .args(["8", &shell, "-lic", &format!("command -v {cmd} >/dev/null 2>&1 && echo @@sim")])
-        .stdin(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .output()
-        .is_ok_and(|o| String::from_utf8_lossy(&o.stdout).contains("@@sim"))
+    let script = format!("command -v {cmd} >/dev/null 2>&1 && echo @@sim");
+    crate::platform::output_timeout(Command::new(&shell).args(["-lic", &script]), std::time::Duration::from_secs(8))
+        .is_some_and(|o| String::from_utf8_lossy(&o.stdout).contains("@@sim"))
 }
 
 /// macOS: o app do Tailscale já emite certificados para o usuário logado (não há `--operator`).
