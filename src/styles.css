@@ -1566,7 +1566,6 @@ body.mobile .chat-cwd { display: none; }
 .navc-txt small { color: var(--muted); font-size: 12px; }
 .navc-cmd { display: flex; align-items: center; gap: 6px; max-width: 55%; }
 .navc-cmd code { font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.navc-hint .nav-off svg { display: inline; vertical-align: -2px; }
-.nav-off { position: relative; display: inline-grid; place-items: center; color: var(--muted); margin-left: 4px; }
-.nav-off::after { content: ""; position: absolute; left: -1px; right: -1px; top: 50%; height: 1.5px; background: var(--danger); transform: rotate(-45deg); }
+.navc-hint .nav-on svg { display: inline; vertical-align: -2px; }
+.nav-on { display: inline-grid; place-items: center; color: var(--muted); margin-left: 4px; }
 #nav-box { display: flex; flex-direction: column; gap: 18px; }

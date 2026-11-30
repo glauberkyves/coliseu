@@ -509,7 +509,7 @@ async function loadNavegador(m: HTMLElement) {
             .map((a) => `<option value="${esc(a.id)}" ${a.id === conta ? "selected" : ""}>${esc(a.alias || a.label)}</option>`)
             .join("")}
         </select></label>
-      <p class="hint navc-hint" style="margin:0">Nos terminais de outra conta aparece <span class="nav-off">${icon("globe", 12)}</span> riscado: lá a extensão não conecta e o Claude usa o DevTools.</p>
+      <p class="hint navc-hint" style="margin:0">Os terminais desta conta ganham <span class="nav-on">${icon("globe", 12)}</span>: neles a extensão conecta. Nos outros, o Claude usa o DevTools.</p>
     </div>`;
   // Enquanto falta algo que se resolve fora do app (Chrome, depuração), confere sozinho.
   pararNavegador();

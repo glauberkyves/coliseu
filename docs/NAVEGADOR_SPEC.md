@@ -58,19 +58,21 @@ só funciona na conta em que estiver logada.
   "A extensão só conecta nos terminais desta conta. Nos outros, o Claude usa o
   DevTools."
 
-## Aviso nos terminais
+## Ícone nos terminais
 
-Ícone de navegador cortado no item do terminal na sidebar (só quando o
-terminal tem `claude` rodando), com o motivo no título:
+Um 🌐 no item do terminal na sidebar **só onde a extensão funciona**: o terminal
+tem `claude` rodando, a conta efetiva dele (fixada no terminal ou a global) é a
+de `settings.navegador.extensaoConta` e a extensão não falhou nesta sessão. Nos
+outros terminais não aparece nada (o Claude usa o DevTools, que funciona em
+todos). Sem conta marcada ("Não uso a extensão"), nenhum ícone.
 
-1. **Antes (configuração):** `settings.navegador.extensaoConta` definida e a
-   conta efetiva do terminal (fixada nele ou a global) é outra → "O Claude in
-   Chrome não conecta aqui (a extensão está na conta X). O DevTools funciona."
-2. **Na hora (sessão):** o Coliseu já lê o fim do arquivo da sessão
-   (`context.rs`). Se o último resultado de uma ferramenta `mcp__claude-in-chrome__*`
-   for *"Browser extension is not connected…"* → `ClaudeInfo.chromeOff = true` →
-   "A extensão do Chrome não conectou: ela deve estar logada em outra conta".
-   Some quando uma ferramenta da extensão funcionar depois.
+"Falhou nesta sessão": o Coliseu já lê o fim do arquivo da sessão
+(`context.rs`). Se o último resultado de uma ferramenta `mcp__claude-in-chrome__*`
+for *"Browser extension is not connected…"*, `ClaudeInfo.chromeOff = true` e o
+ícone some até uma ferramenta da extensão funcionar de novo.
+
+(A primeira versão mostrava um 🌐 riscado nos terminais onde a extensão não
+conecta; com várias contas, aparecia em quase todos e só poluía.)
 
 ## Fora do escopo
 
