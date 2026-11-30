@@ -18,10 +18,11 @@ jobs:
         include:
           - platform: ubuntu-22.04
             args: ""
+          # No Mac o pacote é o .app (o tauri.conf.json só lista deb/appimage).
           - platform: macos-latest
-            args: --target aarch64-apple-darwin
+            args: --target aarch64-apple-darwin --bundles app
           - platform: macos-latest
-            args: --target x86_64-apple-darwin
+            args: --target x86_64-apple-darwin --bundles app
     runs-on: ${{ matrix.platform }}
     steps:
       - uses: actions/checkout@v4
