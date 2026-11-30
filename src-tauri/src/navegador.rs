@@ -141,32 +141,39 @@ pub fn mcp_add() -> Result<(), String> {
     Err(format!("não deu para ligar: {ultima}"))
 }
 
-// ---------- a extensão não conectou nesta sessão? ----------
+// ---------- o Claude está usando o navegador? ----------
 
-/// O que a ferramenta da extensão devolve quando não conecta (conta diferente,
-/// extensão fechada ou Chrome sem reiniciar).
-const NAO_CONECTADA: &str = "Browser extension is not connected";
-const FERRAMENTA: &str = "mcp__claude-in-chrome__";
+/// Ferramentas de navegador: (prefixo, caminho).
+const FERRAMENTAS: &[(&str, &str)] = &[("mcp__chrome-devtools__", "devtools"), ("mcp__claude-in-chrome__", "extensao")];
+
+/// Última ferramenta da sessão, quando é de navegador.
+#[derive(Serialize, Clone, Debug, PartialEq)]
+pub struct Uso {
+    /// "devtools" | "extensao"
+    pub via: &'static str,
+    /// Nome da ferramenta sem o prefixo (ex.: "list_network_requests").
+    pub acao: String,
+}
 
 /// Cache por arquivo: (tamanho lido, resultado).
-static CACHE: parking_lot::Mutex<Option<std::collections::HashMap<String, (u64, bool)>>> = parking_lot::Mutex::new(None);
+static CACHE: parking_lot::Mutex<Option<std::collections::HashMap<String, (u64, Option<Uso>)>>> = parking_lot::Mutex::new(None);
 
-/// O último uso de uma ferramenta da extensão nesta sessão falhou por não conectar.
+/// A última ferramenta que o Claude chamou nesta sessão é de navegador?
 /// Lê só o fim do arquivo da conversa, e só quando ele muda.
-pub fn extensao_desconectada(session_id: &str) -> bool {
+pub fn uso(session_id: &str) -> Option<Uso> {
     use std::io::{Read, Seek, SeekFrom};
     if session_id.is_empty() {
-        return false;
+        return None;
     }
-    let Some(path) = crate::context::transcript_status(session_id) else { return false };
-    let Ok(tam) = fs::metadata(&path).map(|m| m.len()) else { return false };
+    let path = crate::context::transcript_status(session_id)?;
+    let tam = fs::metadata(&path).ok()?.len();
     let chave = path.to_string_lossy().into_owned();
     if let Some((lido, r)) = CACHE.lock().get_or_insert_with(Default::default).get(&chave) {
         if *lido == tam {
-            return *r;
+            return r.clone();
         }
     }
-    let inicio = tam.saturating_sub(512 * 1024);
+    let inicio = tam.saturating_sub(256 * 1024);
     let mut texto = String::new();
     if let Ok(mut f) = fs::File::open(&path) {
         if f.seek(SeekFrom::Start(inicio)).is_ok() {
@@ -175,43 +182,31 @@ pub fn extensao_desconectada(session_id: &str) -> bool {
             texto = String::from_utf8_lossy(&buf).into_owned();
         }
     }
-    let r = desconectada_em(&texto);
+    let r = ultima_ferramenta(&texto);
     let mut c = CACHE.lock();
     let c = c.get_or_insert_with(Default::default);
     if c.len() > 500 {
         c.clear();
     }
-    c.insert(chave, (tam, r));
+    c.insert(chave, (tam, r.clone()));
     r
 }
 
-/// Segue a conversa em ordem: guarda os ids das chamadas da extensão e olha o
-/// resultado de cada uma; vale o último.
-fn desconectada_em(texto: &str) -> bool {
-    let mut ids: Vec<String> = vec![];
-    let mut off = false;
-    let blocos = |linha: &str| -> Vec<Value> {
-        serde_json::from_str::<Value>(linha).ok().and_then(|v| v["message"]["content"].as_array().cloned()).unwrap_or_default()
-    };
-    for linha in texto.lines() {
-        if linha.contains(FERRAMENTA) {
-            for b in blocos(linha) {
-                if b["type"] == "tool_use" && b["name"].as_str().is_some_and(|n| n.starts_with(FERRAMENTA)) {
-                    if let Some(id) = b["id"].as_str() {
-                        ids.push(id.to_owned());
-                    }
-                }
-            }
+/// De trás para frente: a primeira chamada de ferramenta encontrada decide.
+fn ultima_ferramenta(texto: &str) -> Option<Uso> {
+    for linha in texto.lines().rev() {
+        if !linha.contains("\"tool_use\"") {
+            continue;
         }
-        if linha.contains("tool_result") && ids.iter().any(|id| linha.contains(id.as_str())) {
-            for b in blocos(linha) {
-                if b["type"] == "tool_result" && b["tool_use_id"].as_str().is_some_and(|id| ids.iter().any(|x| x == id)) {
-                    off = b["content"].to_string().contains(NAO_CONECTADA);
-                }
-            }
+        let Ok(v) = serde_json::from_str::<Value>(linha) else { continue };
+        let Some(blocos) = v["message"]["content"].as_array() else { continue };
+        if let Some(nome) = blocos.iter().rev().filter(|b| b["type"] == "tool_use").find_map(|b| b["name"].as_str()) {
+            return FERRAMENTAS
+                .iter()
+                .find_map(|(prefixo, via)| nome.strip_prefix(prefixo).map(|acao| Uso { via, acao: acao.to_owned() }));
         }
     }
-    off
+    None
 }
 
 #[cfg(test)]
@@ -225,22 +220,19 @@ mod testes {
         assert_eq!(maior("sem versão"), None);
     }
 
-    fn uso(id: &str) -> String {
-        format!(r#"{{"message":{{"content":[{{"type":"tool_use","id":"{id}","name":"mcp__claude-in-chrome__tabs_context_mcp","input":{{}}}}]}}}}"#)
-    }
-    fn resultado(id: &str, texto: &str) -> String {
-        format!(r#"{{"message":{{"content":[{{"type":"tool_result","tool_use_id":"{id}","content":[{{"type":"text","text":"{texto}"}}]}}]}}}}"#)
+    fn chamada(nome: &str) -> String {
+        format!(r#"{{"message":{{"content":[{{"type":"tool_use","id":"t","name":"{nome}","input":{{}}}}]}}}}"#)
     }
 
     #[test]
-    fn extensao_nao_conectada_e_depois_conectada() {
-        let falhou = format!("{}\n{}\n", uso("a1"), resultado("a1", "Browser extension is not connected. Please ensure..."));
-        assert!(desconectada_em(&falhou));
-        let voltou = format!("{falhou}{}\n{}\n", uso("a2"), resultado("a2", "Tab group: 1 tab"));
-        assert!(!desconectada_em(&voltou));
-        // Outras ferramentas não mexem no estado.
-        let outra = r#"{"message":{"content":[{"type":"tool_result","tool_use_id":"x9","content":"Browser extension is not connected"}]}}"#;
-        assert!(!desconectada_em(outra));
+    fn ultima_ferramenta_decide() {
+        let rede = chamada("mcp__chrome-devtools__list_network_requests");
+        assert_eq!(ultima_ferramenta(&rede), Some(Uso { via: "devtools", acao: "list_network_requests".into() }));
+        let ext = chamada("mcp__claude-in-chrome__navigate");
+        assert_eq!(ultima_ferramenta(&format!("{rede}\n{ext}\n")).map(|u| u.via), Some("extensao"));
+        // Depois do navegador, o Claude foi editar um arquivo: não está mais navegando.
+        assert_eq!(ultima_ferramenta(&format!("{rede}\n{}\n", chamada("Edit"))), None);
+        assert_eq!(ultima_ferramenta(""), None);
     }
 }
 
@@ -253,7 +245,7 @@ mod real {
         let c = super::check();
         println!("{}", serde_json::to_string_pretty(&c).unwrap());
         if let Ok(s) = std::env::var("COLISEU_SESSAO") {
-            println!("extensão desconectada em {s}: {}", super::extensao_desconectada(&s));
+            println!("navegador em {s}: {:?}", super::uso(&s));
         }
     }
 }

@@ -618,7 +618,7 @@ async fn terms_status() -> HashMap<String, TermStatus> {
                     ci.context = crate::context::for_session(&ci.session_id);
                 }
                 if let Some(ci) = c.as_mut().filter(|ci| ci.kind == "claude") {
-                    ci.chrome_off = navegador::extensao_desconectada(&ci.session_id);
+                    ci.navegador = navegador::uso(&ci.session_id);
                 }
                 Some((id, TermStatus { command: p.command, path: p.path, title: p.title, claude: c }))
             })

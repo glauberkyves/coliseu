@@ -639,7 +639,7 @@ pub fn claude_info(term_id: &str) -> Option<ClaudeInfo> {
         kind: "claude".into(),
         pid: 0,
         context: None, // preenchido em terms_status, como para o terminal
-        chrome_off: false,
+        navegador: None,
         session_id: c.session_id.unwrap_or_default(),
         status: status.into(),
         waiting_for,

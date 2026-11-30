@@ -42,9 +42,9 @@ pub struct ClaudeInfo {
     /// Contexto em uso (o que o /context mostra); só Claude.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub context: Option<crate::context::ContextUse>,
-    /// A extensão Claude in Chrome não conectou nesta sessão (conta diferente). Ver docs/NAVEGADOR_SPEC.md.
-    #[serde(skip_serializing_if = "std::ops::Not::not")]
-    pub chrome_off: bool,
+    /// A última ferramenta usada foi de navegador (DevTools ou extensão). Ver docs/NAVEGADOR_SPEC.md.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub navegador: Option<crate::navegador::Uso>,
 }
 
 #[derive(Deserialize)]
@@ -212,7 +212,7 @@ pub fn scan(pane_pids: &HashMap<u32, String>) -> HashMap<String, ClaudeInfo> {
             subagents: subs,
             cwd: sf.cwd,
             context: None, // preenchido em terms_status (só quem mostra precisa)
-            chrome_off: false,
+            navegador: None,
         };
         // Se houver mais de um claude no mesmo terminal, fica o mais recente.
         match out.get(&session) {

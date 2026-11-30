@@ -53,8 +53,8 @@ export interface ClaudeInfo {
   subagents: SubAgent[];
   /** Contexto em uso (o que o /context mostra). Só Claude. */
   context?: ContextUse | null;
-  /** A extensão Claude in Chrome não conectou nesta sessão (docs/NAVEGADOR_SPEC.md). */
-  chromeOff?: boolean;
+  /** A última ferramenta usada foi de navegador (docs/NAVEGADOR_SPEC.md). */
+  navegador?: { via: "devtools" | "extensao"; acao: string } | null;
 }
 
 /** Verificação do navegador (docs/NAVEGADOR_SPEC.md). */

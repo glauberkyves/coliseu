@@ -10,7 +10,7 @@ import "@fontsource/jetbrains-mono/400.css";
 import { loadSettings, openSettings, settings } from "./settings";
 import { openOnboarding, setupTerms, shouldOnboard } from "./onboarding";
 import { initUpdates } from "./update";
-import { accountById, accounts, activeId, initAccounts, rerenderFooter, setUsageListener, shortName } from "./accounts";
+import { accountById, accounts, initAccounts, rerenderFooter, setUsageListener, shortName } from "./accounts";
 import { bindPrsView, initPrs, prsConfigChanged, prsEnabled, render as renderPrs, totalCount, waitingCount } from "./prs";
 import type { Terminal } from "./transport";
 import { contextLevel, esc, fmtTokens, SHELLS, WAITING_LABEL } from "./labels";
@@ -555,14 +555,26 @@ function termItem(tid: string, title: string, cwd: string, active: boolean) {
   </li>`;
 }
 
-/** 🌐 só onde a extensão Claude in Chrome funciona: terminal na conta dela e sem
- * falha nesta sessão. Nos outros não aparece nada (docs/NAVEGADOR_SPEC.md). */
+/** O que cada ferramenta de navegador está fazendo (o resto mostra o nome dela). */
+const NAV_ACOES: [RegExp, string][] = [
+  [/network/, "vendo a rede"],
+  [/console/, "lendo o console"],
+  [/performance|lighthouse|heapsnapshot/, "medindo a performance"],
+  [/screenshot|snapshot|read_page|get_page_text|find|screencast|gif/, "olhando a página"],
+  [/evaluate|javascript/, "rodando script na página"],
+  [/fill|form|type|press_key|click|hover|drag|upload|dialog|computer/, "interagindo com a página"],
+  [/navigate|new_page|select_page|close_page|list_pages|tabs/, "navegando"],
+  [/wait/, "esperando a página"],
+];
+
+/** 🌐 só enquanto o Claude está mexendo no navegador (docs/NAVEGADOR_SPEC.md). */
 function navIcone(tid: string) {
   const ci = status[tid]?.claude;
-  const ext = settings.navegador.extensaoConta;
-  if (!api.native || !ci || ci.kind !== "claude" || !ext || ci.chromeOff) return "";
-  if ((term(tid)?.account ?? activeId) !== ext) return "";
-  return `<span class="nav-on" title="Claude in Chrome disponível neste terminal (a extensão está nesta conta)">${icon("globe", 12)}</span>`;
+  const nav = ci?.navegador;
+  if (!api.native || !ci || !nav || (ci.status !== "busy" && ci.status !== "waiting")) return "";
+  const acao = NAV_ACOES.find(([re]) => re.test(nav.acao))?.[1] ?? nav.acao;
+  const via = nav.via === "devtools" ? "pelo Chrome DevTools" : "pela extensão Claude in Chrome";
+  return `<span class="nav-on via-${nav.via}" title="Usando o navegador ${via}: ${esc(acao)}">${icon("globe", 12)}</span>`;
 }
 
 /** Claude/Codex viram símbolo; outros comandos ficam como selo de texto. */

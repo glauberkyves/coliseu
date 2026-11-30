@@ -139,7 +139,7 @@ pub fn scan(panes: &HashMap<String, PaneInfo>) -> HashMap<String, ClaudeInfo> {
                 subagents: vec![],
                 cwd: Some(p.path.clone()),
                 context: None,
-                chrome_off: false,
+                navegador: None,
             },
         );
     }

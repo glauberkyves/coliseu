@@ -58,8 +58,6 @@ export interface Settings {
   prs: PrSettings;
   /** Primeiros passos já vistos (docs/ONBOARDING_SPEC.md). */
   onboarding: { done: boolean };
-  /** Conta logada na extensão Claude in Chrome (docs/NAVEGADOR_SPEC.md). */
-  navegador: { extensaoConta: string | null };
 }
 
 export const DEFAULTS: Settings = {
@@ -77,7 +75,6 @@ export const DEFAULTS: Settings = {
   },
   ui: { showCodex: true, theme: "preto", termFont: "ubuntu", termFontSize: 15 },
   onboarding: { done: false },
-  navegador: { extensaoConta: null },
   prs: {
     enabled: true,
     // Vazios: a conta logada no `gh`, em todas as organizações.
@@ -107,7 +104,6 @@ export function loadSettings(raw: unknown) {
     notify: { ...DEFAULTS.notify, ...(r.notify ?? {}) },
     ui: { ...DEFAULTS.ui, ...(r.ui ?? {}) },
     onboarding: { ...DEFAULTS.onboarding, ...(r.onboarding ?? {}) },
-    navegador: { ...DEFAULTS.navegador, ...(r.navegador ?? {}) },
     prs: { ...DEFAULTS.prs, ...(r.prs ?? {}), events: { ...DEFAULTS.prs.events, ...(r.prs?.events ?? {}) } },
   };
 }
@@ -299,8 +295,6 @@ export function openSettings(groups: Group[], onClose: () => void, onChange: () 
       const list = el.value.split(",").map((x) => x.trim()).filter(Boolean);
       if (key === "prs:orgs") settings.prs.orgs = list;
       else settings.prs.logins = list;
-    } else if (key === "nav:extensaoConta") {
-      settings.navegador.extensaoConta = el.value || null;
     } else if (key === "prs:intervalMin") {
       settings.prs.intervalMin = Math.min(120, Math.max(1, Number(el.value) || DEFAULTS.prs.intervalMin));
     } else if (key === "prs:enabled" || key === "prs:notify" || key === "prs:notifyFocused") {
@@ -457,7 +451,7 @@ const navItem = (ok: boolean, titulo: string, detalhe: string, acao = "") => `
   </div>`;
 
 async function loadNavegador(m: HTMLElement) {
-  const [c, contas] = await Promise.all([api.navegadorCheck().catch(() => null), api.accountsList().catch(() => null)]);
+  const c = await api.navegadorCheck().catch(() => null);
   const box = m.querySelector<HTMLElement>("#nav-box");
   if (!box) return;
   if (!c) {
@@ -468,7 +462,6 @@ async function loadNavegador(m: HTMLElement) {
   const copiar = (cmd: string) =>
     `<span class="navc-cmd" data-cmd="${esc(cmd)}"><code>${esc(cmd)}</code><button class="btn sm" data-act="nav-copiar">Copiar</button></span>`;
   const pronto = c.versaoOk && c.depuracao && c.mcp && c.mcpAuto && c.node;
-  const conta = settings.navegador.extensaoConta;
   box.innerHTML = `
     <div class="field">
       <div class="label">Chrome DevTools ${pronto ? `<span class="rs on">${icon("check", 13)} Pronto</span>` : ""}</div>
@@ -502,14 +495,7 @@ async function loadNavegador(m: HTMLElement) {
       <div class="label">Extensão Claude in Chrome (opcional)</div>
       <p class="hint" style="margin:0">${c.extensao ? (c.conector ? "Instalada e ligada ao Claude Code." : "Instalada. Rode <code>/chrome</code> num <code>claude</code> para ligar.") : "Não instalada. O DevTools já faz o mesmo."}
         Ela só conecta quando está logada na <b>mesma conta</b> do <code>claude</code> do terminal.</p>
-      <label><span class="label">Conta logada na extensão</span>
-        <select data-key="nav:extensaoConta">
-          <option value="">Não uso a extensão</option>
-          ${(contas?.accounts ?? [])
-            .map((a) => `<option value="${esc(a.id)}" ${a.id === conta ? "selected" : ""}>${esc(a.alias || a.label)}</option>`)
-            .join("")}
-        </select></label>
-      <p class="hint navc-hint" style="margin:0">Os terminais desta conta ganham <span class="nav-on">${icon("globe", 12)}</span>: neles a extensão conecta. Nos outros, o Claude usa o DevTools.</p>
+      <p class="hint navc-hint" style="margin:0">Quando o Claude está mexendo no navegador, o terminal mostra <span class="nav-on via-devtools">${icon("globe", 12)}</span> (DevTools) ou <span class="nav-on via-extensao">${icon("globe", 12)}</span> (extensão).</p>
     </div>`;
   // Enquanto falta algo que se resolve fora do app (Chrome, depuração), confere sozinho.
   pararNavegador();

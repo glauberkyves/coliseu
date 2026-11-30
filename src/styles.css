@@ -1567,5 +1567,9 @@ body.mobile .chat-cwd { display: none; }
 .navc-cmd { display: flex; align-items: center; gap: 6px; max-width: 55%; }
 .navc-cmd code { font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .navc-hint .nav-on svg { display: inline; vertical-align: -2px; }
-.nav-on { display: inline-grid; place-items: center; color: var(--muted); margin-left: 4px; }
+.nav-on { display: inline-grid; place-items: center; margin-left: 4px; animation: nav-pulso 1.6s ease-in-out infinite; }
+.nav-on.via-devtools { color: var(--accent); }
+.nav-on.via-extensao { color: #3b82f6; }
+.navc-hint .nav-on { animation: none; }
+@keyframes nav-pulso { 50% { opacity: .45; } }
 #nav-box { display: flex; flex-direction: column; gap: 18px; }

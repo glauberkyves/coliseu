@@ -53,26 +53,28 @@ só funciona na conta em que estiver logada.
 - A mesma lista de verificação, compacta, com ✓/✗ e o botão de cada item que
   falta ("Abrir no Chrome", "Ligar", "Atualizar o Chrome"), e "Verificar de
   novo". Para quem já usava o Coliseu antes deste passo existir.
-- **Extensão Claude in Chrome (opcional)**: instalada sim/não, e "Conta logada
-  na extensão: [nenhuma / conta A / conta B…]" (as contas do Coliseu). Texto:
-  "A extensão só conecta nos terminais desta conta. Nos outros, o Claude usa o
-  DevTools."
+- **Extensão Claude in Chrome (opcional)**: instalada sim/não, ligada ao
+  Claude Code sim/não, e o aviso de que ela só conecta na conta do Claude em que
+  estiver logada.
 
 ## Ícone nos terminais
 
-Um 🌐 no item do terminal na sidebar **só onde a extensão funciona**: o terminal
-tem `claude` rodando, a conta efetiva dele (fixada no terminal ou a global) é a
-de `settings.navegador.extensaoConta` e a extensão não falhou nesta sessão. Nos
-outros terminais não aparece nada (o Claude usa o DevTools, que funciona em
-todos). Sem conta marcada ("Não uso a extensão"), nenhum ícone.
+Um 🌐 no item do terminal na sidebar **só enquanto o Claude está mexendo no
+navegador**: a sessão está trabalhando (ou esperando permissão) e a última
+ferramenta que ela chamou é de navegador. Some quando ele passa para outra
+ferramenta ou termina.
 
-"Falhou nesta sessão": o Coliseu já lê o fim do arquivo da sessão
-(`context.rs`). Se o último resultado de uma ferramenta `mcp__claude-in-chrome__*`
-for *"Browser extension is not connected…"*, `ClaudeInfo.chromeOff = true` e o
-ícone some até uma ferramenta da extensão funcionar de novo.
+- O Coliseu já lê o fim do arquivo da sessão (`context.rs`); `navegador::uso`
+  procura, de trás para frente, a última chamada de ferramenta:
+  `mcp__chrome-devtools__*` → `via: "devtools"`, `mcp__claude-in-chrome__*` →
+  `via: "extensao"`, outra → nada. Vai em `ClaudeInfo.navegador {via, acao}`.
+- Cor pelo caminho (DevTools roxo, extensão azul), pulsando de leve.
+- O título diz o caminho e a ação: "Usando o navegador pelo Chrome DevTools:
+  vendo a rede" (rede, console, performance, olhando a página, rodando script,
+  interagindo, navegando, esperando; senão o nome da ferramenta).
 
-(A primeira versão mostrava um 🌐 riscado nos terminais onde a extensão não
-conecta; com várias contas, aparecia em quase todos e só poluía.)
+(Versões anteriores mostravam um 🌐 por **conta** da extensão — riscado onde
+ela não conecta, depois só onde conecta. Saiu: o que importa ver é o uso.)
 
 ## Fora do escopo
 
