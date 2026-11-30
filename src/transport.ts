@@ -262,6 +262,25 @@ export interface Transport {
   fsWrite(path: string, text: string, mtime?: number): Promise<number>;
   fsOpen(path: string): Promise<void>;
   fsReveal(path: string): Promise<void>;
+  /** Atualização pelo git (docs/UPDATE_SPEC.md). */
+  updateCheck(fetch: boolean): Promise<UpdateInfo>;
+  updateRun(): Promise<void>;
+  updateRestart(): Promise<void>;
+  onUpdateProgress(cb: (p: UpdateProgress) => void): void;
+}
+
+export interface UpdateInfo {
+  current: string;
+  supported: boolean;
+  latest: string | null;
+  changes: string[];
+  blocked: string | null;
+}
+
+export interface UpdateProgress {
+  stage: "pull" | "deps" | "build" | "ready" | "error";
+  line: string | null;
+  error: string | null;
 }
 
 const toBytes = (d: unknown): Uint8Array =>
@@ -339,6 +358,10 @@ export const tauriTransport: Transport = {
   fsWrite: (path, text, mtime) => invoke("fs_write", { path, text, mtime }),
   fsOpen: (path) => invoke("fs_open", { path }),
   fsReveal: (path) => invoke("fs_reveal", { path }),
+  updateCheck: (fetch) => invoke("update_check", { fetch }),
+  updateRun: () => invoke("update_run"),
+  updateRestart: () => invoke("update_restart"),
+  onUpdateProgress: (cb) => void listen<UpdateProgress>("update-progress", (e) => cb(e.payload)),
 };
 
 // ---------- Navegador (celular): WebSocket com o core ----------
@@ -544,6 +567,10 @@ function createWsTransport(): Transport {
     fsWrite: () => Promise.reject("disponível só no desktop"),
     fsOpen: () => Promise.reject("disponível só no desktop"),
     fsReveal: () => Promise.reject("disponível só no desktop"),
+    updateCheck: () => Promise.resolve({ current: "", supported: false, latest: null, changes: [], blocked: null }),
+    updateRun: () => Promise.reject("disponível só no desktop"),
+    updateRestart: () => Promise.reject("disponível só no desktop"),
+    onUpdateProgress: () => {},
   };
 }
 

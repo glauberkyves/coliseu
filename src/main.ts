@@ -9,6 +9,7 @@ import "@fontsource-variable/inter";
 import "@fontsource/jetbrains-mono/400.css";
 import { loadSettings, openSettings, settings } from "./settings";
 import { openOnboarding, setupTerms, shouldOnboard } from "./onboarding";
+import { initUpdates } from "./update";
 import { accountById, accounts, initAccounts, rerenderFooter, setUsageListener, shortName } from "./accounts";
 import { bindPrsView, initPrs, prsConfigChanged, prsEnabled, render as renderPrs, totalCount, waitingCount } from "./prs";
 import type { Terminal } from "./transport";
@@ -1637,6 +1638,7 @@ async function boot() {
     });
   window.addEventListener("coliseu:onboarding", onboarding);
   if (shouldOnboard(cfg.terminals.length)) onboarding();
+  initUpdates();
 }
 
 void boot();

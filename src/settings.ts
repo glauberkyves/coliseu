@@ -5,6 +5,7 @@ import { THEMES, TERM_FONTS, type ThemeId } from "./themes";
 import qrcode from "qrcode-generator";
 import type { RemoteStatus } from "./transport";
 import { esc } from "./labels";
+import { checkForUpdate, versionLine } from "./update";
 
 export interface NotifySettings {
   waiting: boolean;
@@ -170,7 +171,10 @@ export function openSettings(groups: Group[], onClose: () => void, onChange: () 
       </div>
       ${api.native ? `<div class="field"><div class="label">Primeiros passos</div>
         <p class="hint" style="margin:0 0 8px">Ferramentas, conta, grupos, GitHub, celular e avisos, um passo de cada vez.</p>
-        <button class="btn" data-act="onboarding" style="align-self:flex-start">Refazer os primeiros passos</button></div>` : ""}`,
+        <button class="btn" data-act="onboarding" style="align-self:flex-start">Refazer os primeiros passos</button></div>
+      <div class="field"><div class="label">Versão</div>
+        <p class="hint" style="margin:0 0 8px" data-version>${esc(versionLine())}</p>
+        <button class="btn" data-act="update-check" style="align-self:flex-start">Procurar atualização</button></div>` : ""}`,
     notify: `
       <h3>Notificações</h3>
       <div class="group-box">
@@ -319,6 +323,20 @@ export function openSettings(groups: Group[], onClose: () => void, onChange: () 
     }
     const act = t.closest<HTMLElement>("[data-act]")?.dataset.act;
     if (act === "close") close();
+    if (act === "update-check") {
+      const b = t.closest<HTMLButtonElement>("[data-act]")!;
+      const hint = m.querySelector<HTMLElement>("[data-version]");
+      b.disabled = true;
+      b.textContent = "Procurando…";
+      void checkForUpdate(true).then((i) => {
+        b.disabled = false;
+        b.textContent = "Procurar atualização";
+        if (!hint) return;
+        if (!i) hint.textContent = "Não deu para conferir agora.";
+        else if (i.latest) hint.textContent = `${versionLine()} Há versão nova (veja o aviso no canto).`;
+        else hint.textContent = i.supported ? `${versionLine()} Você está na versão mais recente.` : versionLine();
+      });
+    }
     if (act === "onboarding") {
       close();
       window.dispatchEvent(new Event("coliseu:onboarding"));

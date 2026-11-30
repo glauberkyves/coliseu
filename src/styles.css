@@ -1502,3 +1502,37 @@ body.mobile .chat-cwd { display: none; }
 
 /* Queda longa no navegador do celular: tela "sem conexão" por cima de tudo */
 .offline-screen { position: fixed; inset: 0; z-index: 200; width: 100%; height: 100%; border: 0; background: #000; }
+
+/* ---------- Atualização (docs/UPDATE_SPEC.md) ---------- */
+.update-card {
+  position: fixed;
+  right: 18px;
+  bottom: 18px;
+  width: min(360px, calc(100vw - 36px));
+  background: var(--elevated);
+  border: 1px solid var(--border-strong);
+  border-left: 3px solid var(--accent);
+  border-radius: 10px;
+  box-shadow: var(--shadow);
+  padding: 12px 14px;
+  z-index: 80;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font-size: 13px;
+  animation: pop .14s ease-out;
+}
+.update-card .uc-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.update-card .uc-x { background: none; border: 0; color: var(--muted); cursor: pointer; font-size: 13px; padding: 2px 4px; }
+.update-card .uc-x:hover { color: var(--text); }
+.update-card ul { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 3px; }
+.update-card .uc-changes li { color: var(--text-2); padding-left: 12px; position: relative; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.update-card .uc-changes li::before { content: "·"; position: absolute; left: 2px; }
+.update-card .uc-changes .more { color: var(--muted); }
+.update-card .uc-steps li { color: var(--muted); }
+.update-card .uc-steps .done { color: var(--text-2); }
+.update-card .uc-steps .now { color: var(--text); font-weight: 550; }
+.update-card .uc-line { font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-height: 14px; }
+.update-card .uc-note { margin: 0; color: var(--muted); font-size: 12px; }
+.update-card .uc-log { margin: 0; max-height: 160px; overflow: auto; font-size: 11px; background: var(--input); border-radius: 6px; padding: 8px; white-space: pre-wrap; word-break: break-word; }
+.update-card .uc-actions { display: flex; justify-content: flex-end; gap: 8px; }

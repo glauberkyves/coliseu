@@ -7,6 +7,7 @@ mod context;
 mod files;
 mod notify;
 mod onboard;
+mod update;
 mod prs;
 mod pty;
 mod push;
@@ -377,6 +378,25 @@ fn fs_reveal(st: State<AppState>, path: String) -> Res<()> {
 }
 
 #[tauri::command]
+async fn update_check(fetch: bool) -> update::Info {
+    tauri::async_runtime::spawn_blocking(move || update::check(fetch)).await.unwrap_or_default()
+}
+
+#[tauri::command]
+fn update_run(app: AppHandle) -> Res<()> {
+    update::run(app)
+}
+
+#[tauri::command]
+fn update_restart(app: AppHandle, st: State<AppState>) -> Res<()> {
+    // O mesmo que fechar a janela: devolve o chat aos terminais e grava os snapshots.
+    chat::return_all_to_terminals();
+    let ids: Vec<String> = st.cfg.lock().terminals.iter().map(|t| t.id.clone()).collect();
+    snapshot::snapshot_all(&ids, true);
+    update::restart(&app)
+}
+
+#[tauri::command]
 async fn setup_projects() -> Vec<String> {
     tauri::async_runtime::spawn_blocking(onboard::projects).await.unwrap_or_default()
 }
@@ -639,6 +659,9 @@ pub fn run() {
             fs_write,
             fs_open,
             fs_reveal,
+            update_check,
+            update_run,
+            update_restart,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
