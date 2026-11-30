@@ -182,6 +182,16 @@ pub fn preparar(app: &AppHandle) -> Result<(), String> {
         .iter()
         .map(|m| Monitor { x: m.position().x, y: m.position().y, w: m.size().width as i32, h: m.size().height as i32 })
         .collect();
+    // Só para testes: simula vários monitores ("x,y,w,h;x,y,w,h").
+    if let Ok(v) = std::env::var("COLISEU_TESTE_MONITORES") {
+        monitores = v
+            .split(';')
+            .filter_map(|m| match m.split(',').map(|n| n.trim().parse().ok()).collect::<Option<Vec<i32>>>()?[..] {
+                [x, y, w, h] => Some(Monitor { x, y, w, h }),
+                _ => None,
+            })
+            .collect();
+    }
     if monitores.is_empty() {
         monitores.push(Monitor { x: 0, y: 0, w: tela.width() as i32, h: tela.height() as i32 });
     }

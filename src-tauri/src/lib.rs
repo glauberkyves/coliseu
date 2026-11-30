@@ -395,12 +395,12 @@ async fn gravacao_fundo(monitor: usize) -> Res<tauri::ipc::Response> {
 }
 
 #[tauri::command]
-fn gravacao_cancelar(app: AppHandle) {
+async fn gravacao_cancelar(app: AppHandle) {
     gravacao::cancelar(&app)
 }
 
 #[tauri::command]
-fn gravacao_iniciar(app: AppHandle, area: gravacao::Area) -> Res<gravacao::Estado> {
+async fn gravacao_iniciar(app: AppHandle, area: gravacao::Area) -> Res<gravacao::Estado> {
     gravacao::iniciar(app, area)
 }
 

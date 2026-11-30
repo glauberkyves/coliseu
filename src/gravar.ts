@@ -103,7 +103,8 @@ function desenhaSel(r: Ret | null) {
 }
 
 function render() {
-  document.body.dataset.modo = est.modo;
+  // Classe, não data-modo: o clique procura [data-modo] nos botões e não pode achar o body.
+  document.body.className = `modo-${est.modo}`;
   const alvo = est.modo === "tela" && mesmo(est.ret, info.monitor);
   $(".tela-alvo").hidden = !alvo;
   if (est.modo === "selecao") desenhaSel(est.ret);
@@ -148,7 +149,7 @@ function bind() {
   painel?.addEventListener("mousedown", (e) => e.stopPropagation());
   painel?.addEventListener("click", (e) => {
     const t = e.target as HTMLElement;
-    const m = t.closest<HTMLElement>("[data-modo]")?.dataset.modo as Modo | undefined;
+    const m = t.closest<HTMLElement>(".modo[data-modo]")?.dataset.modo as Modo | undefined;
     if (m) {
       salvarModo(m);
       muda({ modo: m, ret: null });

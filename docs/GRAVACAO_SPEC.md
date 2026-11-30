@@ -134,6 +134,8 @@ sensível em página de título comum.
 - Comandos: `gravacao_preparar()` (congela e abre as janelas),
   `gravacao_painel(monitor)`, `gravacao_fundo(monitor)`,
   `gravacao_iniciar(area)` (fecha o painel e grava) e `gravacao_cancelar()`.
+- Teste com vários monitores numa tela virtual: `COLISEU_TESTE_MONITORES="0,0,800,900;800,0,800,900"`
+  substitui a lista de monitores do sistema.
 
 ## Interface
 
