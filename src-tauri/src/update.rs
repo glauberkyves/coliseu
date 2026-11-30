@@ -257,6 +257,8 @@ echo "@@stage build"; pnpm tauri build --no-bundle"#;
     }
 }
 
+const RELAUNCH: &str = r#"for f in /proc/$$/fd/*; do n=${f##*/}; [ "$n" -gt 2 ] 2>/dev/null && eval "exec $n>&-"; done 2>/dev/null; sleep 2; exec "$0""#;
+
 /// Abre o executável novo (depois que este fechar e liberar a porta do celular).
 pub fn restart(app: &AppHandle) -> Result<(), String> {
     use std::os::unix::process::CommandExt;
@@ -269,8 +271,11 @@ pub fn restart(app: &AppHandle) -> Result<(), String> {
             PathBuf::from(exe.to_string_lossy().trim_end_matches(" (deleted)"))
         }
     };
-    Command::new("sh")
-        .args(["-c", "sleep 2; exec \"$0\"", &bin.to_string_lossy()])
+    Command::new("bash")
+        // Fecha o que herdou deste processo (no AppImage, o pipe do runtime antigo:
+        // aberto, ele não desmonta e fica um processo sobrando a cada atualização).
+        .args(["-c", RELAUNCH, &bin.to_string_lossy()])
+        .current_dir("/")
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())

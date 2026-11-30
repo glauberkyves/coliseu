@@ -53,3 +53,7 @@ strip = true
 
 [target.'cfg(any(target_os = "macos", windows, target_os = "linux"))'.dependencies]
 tauri-plugin-updater = "2.14.1"
+
+# Mac: compila o OpenSSL junto (o web-push depende dele e o macOS não traz a biblioteca).
+[target.'cfg(target_os = "macos")'.dependencies]
+openssl = { version = "0.10", features = ["vendored"] }
