@@ -5,6 +5,7 @@ mod codex;
 mod config;
 mod context;
 mod files;
+mod gravacao;
 mod notify;
 mod onboard;
 mod update;
@@ -378,6 +379,21 @@ fn fs_reveal(st: State<AppState>, path: String) -> Res<()> {
 }
 
 #[tauri::command]
+fn gravacao_iniciar(app: AppHandle) -> Res<gravacao::Estado> {
+    gravacao::iniciar(app)
+}
+
+#[tauri::command]
+async fn gravacao_parar(app: AppHandle) -> Res<gravacao::Resultado> {
+    tauri::async_runtime::spawn_blocking(move || gravacao::parar(&app)).await.map_err(err)?
+}
+
+#[tauri::command]
+fn gravacao_estado() -> gravacao::Estado {
+    gravacao::estado()
+}
+
+#[tauri::command]
 async fn update_check(app: AppHandle, fetch: bool) -> update::Info {
     update::check(app, fetch).await
 }
@@ -596,6 +612,23 @@ pub fn run() {
                 let _ = w.set_title(&format!("Coliseu ({p})"));
             }
             chat::init(app.handle());
+            std::thread::spawn(gravacao::limpar);
+            // Ctrl+Shift+G de qualquer programa: grava/para as etapas (a interface decide o terminal).
+            {
+                use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
+                app.handle().plugin(
+                    tauri_plugin_global_shortcut::Builder::new()
+                        .with_handler(|app, _atalho, ev| {
+                            if ev.state() == ShortcutState::Pressed {
+                                let _ = app.emit("gravacao-atalho", ());
+                            }
+                        })
+                        .build(),
+                )?;
+                if let Err(e) = app.global_shortcut().register("ctrl+shift+g") {
+                    eprintln!("[coliseu] atalho Ctrl+Shift+G indisponível: {e}");
+                }
+            }
             // Acesso pelo celular, se estava ligado.
             let rc = app.state::<AppState>().cfg.lock().remote.clone();
             remote::apply(app.handle(), &rc);
@@ -661,6 +694,9 @@ pub fn run() {
             fs_open,
             fs_reveal,
             update_check,
+            gravacao_iniciar,
+            gravacao_parar,
+            gravacao_estado,
             update_run,
             update_restart,
         ])

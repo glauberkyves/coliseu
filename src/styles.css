@@ -1537,3 +1537,21 @@ body.mobile .chat-cwd { display: none; }
 .update-card .uc-note { margin: 0; color: var(--muted); font-size: 12px; }
 .update-card .uc-log { margin: 0; max-height: 160px; overflow: auto; font-size: 11px; background: var(--input); border-radius: 6px; padding: 8px; white-space: pre-wrap; word-break: break-word; }
 .update-card .uc-actions { display: flex; justify-content: flex-end; gap: 8px; }
+
+/* ---------- Gravar etapas (docs/GRAVACAO_SPEC.md) ---------- */
+#tabbar .grav-on {
+  flex: none;
+  height: 26px;
+  padding: 0 10px;
+  border-radius: 7px;
+  border: 1px solid transparent;
+  background: var(--danger-soft);
+  color: var(--danger);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 550;
+  cursor: pointer;
+  white-space: nowrap;
+  animation: rec-pulse 1.4s ease-in-out infinite;
+}
+#tabbar .grav-on:hover { border-color: var(--danger); }

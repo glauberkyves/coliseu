@@ -65,8 +65,13 @@ de foco. Biblioteca: `x11rb` (Rust puro).
 
 - O print é da **janela ativa** (o retângulo dela na tela, com a moldura),
   reduzido para no máximo 1.280 px de largura, salvo em PNG.
-- Antes de guardar, calcula um dHash de 64 bits (imagem 9×8 em cinza). Se a
-  distância para o **último print guardado** for ≤ 4 bits, descarta.
+- Antes de guardar, compara com o **último print guardado**: miniaturas em
+  cinza de 640 px de largura, contando os pontos que mudaram mais de 24 (de
+  0–255). Guarda só se mudou mais de 0,03% da imagem: um cursor piscando fica
+  abaixo (~0,01%), uma palavra digitada fica acima (~0,07%). (O dHash de 64
+  bits, que os projetos tipo Recall usam, foi testado e é grosso demais para
+  telas de sistema: páginas com o mesmo layout e textos diferentes davam
+  "iguais".)
 - Intervalo mínimo de 1 s entre prints guardados.
 - A janela do próprio Coliseu não é gravada (ela é onde você escreve o pedido).
 

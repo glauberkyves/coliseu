@@ -669,6 +669,7 @@ function renderTabs() {
       .join("") +
     (gid ? `<button class="icon add" data-act="new-tab" title="Novo terminal (Ctrl+Shift+T)">${icon("plus", 15)}</button>
       <span class="spacer"></span>
+      ${gravButton()}
       ${micButton()}
       <button class="icon ${chatStates.has(activePaneId() ?? "") ? "on" : ""}" data-act="chat" title="Chat ⇄ Terminal">${icon("message", 15)}</button>
       <button class="icon" data-act="search" title="Buscar no terminal (Ctrl+Shift+F)">${icon("search", 15)}</button>
@@ -686,6 +687,7 @@ $("#tabbar").addEventListener("click", async (e) => {
   if (act === "split-col") return void newTerminal(activeGroupId(), "col");
   if (act === "chat") return void toggleChat();
   if (act === "voice") return toggleVoice();
+  if (act === "gravar") return void toggleGravacao();
   if (act === "search") {
     const id = activePaneId();
     if (id) panes.get(id)?.openSearch();
@@ -720,6 +722,70 @@ $("#tabbar").addEventListener("auxclick", (e) => {
 const VOICE_KEY = "\x1bk";
 /** Terminais gravando (pelo que o botão sabe; o envio, ao virar "trabalhando", zera). */
 const recording = new Set<string>();
+
+// ---------- Gravar etapas (docs/GRAVACAO_SPEC.md) ----------
+
+let grav = { ativa: false, etapas: 0, limite: false };
+/** Terminal que recebe o índice: o ativo quando a gravação começou. */
+let gravTerm: string | null = null;
+let gravOcupado = false;
+
+function gravButton() {
+  if (!api.native) return "";
+  if (!grav.ativa) return `<button class="icon" data-act="gravar" title="Gravar etapas da tela para o Claude (Ctrl+Shift+G)">${icon("record", 15)}</button>`;
+  const n = `${grav.etapas} ${grav.etapas === 1 ? "etapa" : "etapas"}${grav.limite ? " (limite)" : ""}`;
+  return `<button class="grav-on" data-act="gravar" title="Parar e colar o índice no terminal (Ctrl+Shift+G)">● ${n} · Parar</button>`;
+}
+
+async function toggleGravacao() {
+  if (gravOcupado) return;
+  gravOcupado = true;
+  try {
+    if (grav.ativa) await pararGravacao();
+    else await iniciarGravacao();
+  } finally {
+    gravOcupado = false;
+  }
+}
+
+async function iniciarGravacao() {
+  const id = activePaneId();
+  if (!id) return toast("Abra um terminal: é nele que o índice das etapas vai ser colado.");
+  try {
+    await api.gravacaoIniciar();
+  } catch (e) {
+    return toast(String(e));
+  }
+  gravTerm = id;
+  grav = { ativa: true, etapas: 0, limite: false };
+  renderTabs();
+  api.notify("Gravando etapas", "Faça o que precisa mostrar. Ctrl+Shift+G para parar.", undefined, false, false);
+}
+
+async function pararGravacao() {
+  let r;
+  try {
+    r = await api.gravacaoParar();
+  } catch (e) {
+    grav = { ativa: false, etapas: 0, limite: false };
+    renderTabs();
+    return toast(String(e));
+  }
+  grav = { ativa: false, etapas: 0, limite: false };
+  renderTabs();
+  if (!r.linha) return api.notify("Gravação parada", "Nada mudou na tela: nenhuma etapa gravada.", undefined, false, false);
+  const alvo = gravTerm && term(gravTerm) ? gravTerm : activePaneId();
+  gravTerm = null;
+  if (!alvo || chatStates.has(alvo)) {
+    // Sem terminal (ou no modo chat): a linha vai para a área de transferência.
+    await api.clipboardWrite(r.linha);
+    toast(`${r.etapas} etapas gravadas. O texto foi copiado: cole onde quiser.`);
+  } else {
+    // Colagem (bracketed paste): o texto entra no prompt sem enviar.
+    api.termInput(alvo, `\x1b[200~${r.linha}\x1b[201~`);
+  }
+  api.notify("Etapas gravadas", `${r.etapas} ${r.etapas === 1 ? "etapa" : "etapas"}. O índice foi colado no terminal: escreva o pedido e envie.`, alvo ?? undefined, false, false);
+}
 
 function micButton() {
   const id = activePaneId();
@@ -1639,6 +1705,20 @@ async function boot() {
   window.addEventListener("coliseu:onboarding", onboarding);
   if (shouldOnboard(cfg.terminals.length)) onboarding();
   initUpdates();
+  if (api.native) {
+    api.onGravacaoAtalho(() => void toggleGravacao());
+    api.onGravacao((e) => {
+      // Parou sozinha (30 min): cola o que foi gravado.
+      if (e.expirou) {
+        if (gravOcupado) return;
+        gravOcupado = true;
+        void pararGravacao().finally(() => (gravOcupado = false));
+        return;
+      }
+      grav = { ativa: e.ativa, etapas: e.etapas, limite: e.limite };
+      renderTabs();
+    });
+  }
 }
 
 void boot();

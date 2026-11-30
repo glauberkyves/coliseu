@@ -262,11 +262,31 @@ export interface Transport {
   fsWrite(path: string, text: string, mtime?: number): Promise<number>;
   fsOpen(path: string): Promise<void>;
   fsReveal(path: string): Promise<void>;
+  /** Gravar etapas da tela (docs/GRAVACAO_SPEC.md). */
+  gravacaoIniciar(): Promise<GravacaoEstado>;
+  gravacaoParar(): Promise<GravacaoResultado>;
+  gravacaoEstado(): Promise<GravacaoEstado>;
+  onGravacao(cb: (e: GravacaoEstado) => void): void;
+  onGravacaoAtalho(cb: () => void): void;
   /** Atualização pelo git (docs/UPDATE_SPEC.md). */
   updateCheck(fetch: boolean): Promise<UpdateInfo>;
   updateRun(): Promise<void>;
   updateRestart(): Promise<void>;
   onUpdateProgress(cb: (p: UpdateProgress) => void): void;
+}
+
+export interface GravacaoEstado {
+  ativa: boolean;
+  etapas: number;
+  limite: boolean;
+  expirou: boolean;
+}
+
+export interface GravacaoResultado {
+  pasta: string;
+  etapas: number;
+  /** Linha para colar no terminal ("" se nada foi gravado). */
+  linha: string;
 }
 
 export interface UpdateInfo {
@@ -360,6 +380,11 @@ export const tauriTransport: Transport = {
   fsWrite: (path, text, mtime) => invoke("fs_write", { path, text, mtime }),
   fsOpen: (path) => invoke("fs_open", { path }),
   fsReveal: (path) => invoke("fs_reveal", { path }),
+  gravacaoIniciar: () => invoke("gravacao_iniciar"),
+  gravacaoParar: () => invoke("gravacao_parar"),
+  gravacaoEstado: () => invoke("gravacao_estado"),
+  onGravacao: (cb) => void listen<GravacaoEstado>("gravacao", (e) => cb(e.payload)),
+  onGravacaoAtalho: (cb) => void listen("gravacao-atalho", () => cb()),
   updateCheck: (fetch) => invoke("update_check", { fetch }),
   updateRun: () => invoke("update_run"),
   updateRestart: () => invoke("update_restart"),
@@ -569,6 +594,11 @@ function createWsTransport(): Transport {
     fsWrite: () => Promise.reject("disponível só no desktop"),
     fsOpen: () => Promise.reject("disponível só no desktop"),
     fsReveal: () => Promise.reject("disponível só no desktop"),
+    gravacaoIniciar: () => Promise.reject("disponível só no desktop"),
+    gravacaoParar: () => Promise.reject("disponível só no desktop"),
+    gravacaoEstado: () => Promise.resolve({ ativa: false, etapas: 0, limite: false, expirou: false }),
+    onGravacao: () => {},
+    onGravacaoAtalho: () => {},
     updateCheck: () => Promise.resolve({ mode: "", current: "", supported: false, latest: null, changes: [], blocked: null }),
     updateRun: () => Promise.reject("disponível só no desktop"),
     updateRestart: () => Promise.reject("disponível só no desktop"),
