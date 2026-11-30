@@ -27,6 +27,11 @@ export interface UiSettings {
   theme: ThemeId;
   termFont: string;
   termFontSize: number;
+  /** Altura da linha do terminal (múltiplo da altura da fonte). */
+  termLineHeight: number;
+  termCursorBlink: boolean;
+  /** Traço mais grosso (peso 500), como o font-thicken do Ghostty. */
+  termThicken: boolean;
 }
 
 export interface PrEvents {
@@ -73,7 +78,15 @@ export const DEFAULTS: Settings = {
     sound: true,
     mutedGroups: [],
   },
-  ui: { showCodex: true, theme: "preto", termFont: "ubuntu", termFontSize: 15 },
+  ui: {
+    showCodex: true,
+    theme: "preto",
+    termFont: "ubuntu",
+    termFontSize: 15,
+    termLineHeight: 1.1,
+    termCursorBlink: true,
+    termThicken: false,
+  },
   onboarding: { done: false },
   prs: {
     enabled: true,
@@ -168,6 +181,14 @@ export function openSettings(groups: Group[], onClose: () => void, onChange: () 
           ).join("")}</select></label>
         <label><span class="label">Tamanho</span>
           <input type="number" min="9" max="28" step="1" data-key="ui:termFontSize" value="${ui.termFontSize}" /></label>
+      </div>
+      <div class="field two">
+        <label><span class="label">Altura da linha</span>
+          <input type="number" min="1" max="2" step="0.01" data-key="ui:termLineHeight" value="${ui.termLineHeight}" /></label>
+      </div>
+      <div class="group-box">
+        ${toggle("ui:termThicken", "Traço mais grosso", "Letras um pouco mais pesadas, como o font-thicken do Ghostty.", ui.termThicken)}
+        ${toggle("ui:termCursorBlink", "Cursor piscando", "Desligado, o cursor fica fixo.", ui.termCursorBlink)}
       </div>
       ${api.native ? `<div class="field"><div class="label">Primeiros passos</div>
         <p class="hint" style="margin:0 0 8px">Ferramentas, conta, grupos, GitHub, navegador, celular e avisos, um passo de cada vez.</p>
@@ -289,6 +310,8 @@ export function openSettings(groups: Group[], onClose: () => void, onChange: () 
       n.longCmdSecs = Math.max(5, Number(el.value) || DEFAULTS.notify.longCmdSecs);
     } else if (key === "ui:termFontSize") {
       ui.termFontSize = Math.min(28, Math.max(9, Number(el.value) || DEFAULTS.ui.termFontSize));
+    } else if (key === "ui:termLineHeight") {
+      ui.termLineHeight = Math.min(2, Math.max(1, Number(el.value) || DEFAULTS.ui.termLineHeight));
     } else if (key === "ui:termFont") {
       ui.termFont = el.value;
     } else if (key === "prs:orgs" || key === "prs:logins") {

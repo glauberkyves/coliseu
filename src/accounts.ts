@@ -1,7 +1,7 @@
 // Contas do Claude: rodapé com uso da conta ativa + janela de contas.
-import { api, type Account, type CodexAccount, type Usage, type UsageWindow } from "./transport";
+import { api, type Account, type CodexAccount, type GrokAccount, type Usage, type UsageWindow } from "./transport";
 import { settings } from "./settings";
-import { icon } from "./icons";
+import { claudeMark, grokMark, icon, openaiMark } from "./icons";
 import { esc } from "./labels";
 
 export let accounts: Account[] = [];
@@ -49,15 +49,82 @@ function renderCodexCard() {
     : codexBlock(true);
 }
 
+// ---------- Grok Build (várias contas: uma pasta $GROK_HOME por conta) ----------
+
+let grok: GrokAccount[] = [];
+/** Abre um terminal e digita `cmd` (Enter só se `run`). Quem sabe criar terminal é o main. */
+let openCommand: (cmd: string, run: boolean) => void = () => {};
+export const setCommandOpener = (fn: typeof openCommand) => (openCommand = fn);
+
+const grokName = (g: GrokAccount) => (g.email ? g.email.split("@")[0] : g.id === "default" ? "Grok" : `Grok ${g.id.slice(0, 4)}`);
+
+async function refreshGrok(force = false) {
+  if (!api.grokAccounts) return;
+  try {
+    grok = await api.grokAccounts(force);
+  } catch {
+    grok = [];
+  }
+  renderFooter();
+  renderGrokCards();
+}
+
+function grokBlock(g: GrokAccount, verbose: boolean) {
+  if (!g.usage) return `<div class="acc-err" title="${esc(g.error ?? "")}">${verbose ? esc(g.error ?? "sem uso registrado ainda") : g.loggedIn ? "uso indisponível" : "não logado"}</div>`;
+  const note = g.error ? `<div class="acc-stale" title="${esc(g.error)}">atualizado ${age(g.fetchedAt)}${verbose ? ` · ${esc(g.error)}` : ""}</div>` : "";
+  return bar(g.period ?? "sem", g.usage) + note;
+}
+
+function renderGrokCards() {
+  const el = document.querySelector<HTMLElement>("#grok-acc");
+  if (!el) return;
+  el.innerHTML =
+    grok
+      .map(
+        (g) => `<div class="acc grok" data-grok="${esc(g.id)}"><div class="acc-row"><div class="acc-id">
+          <b>${esc(grokName(g))}</b>${g.plan ? ` <span class="acc-plan">${esc(g.plan)}</span>` : ""}
+          <small>${esc(g.email ?? (g.id === "default" ? "~/.grok" : "aguardando login"))} · xAI</small></div>
+          ${g.loggedIn ? "" : `<button class="btn sm" data-act="grok-login">Fazer login</button>`}
+          ${g.id === "default" ? "" : `<button class="icon" data-act="grok-remove" title="Remover conta do Coliseu">${icon("trash", 14)}</button>`}</div>
+          <div class="acc-bars">${grokBlock(g, true)}</div></div>`,
+      )
+      .join("") + `<button class="btn ghost" data-act="grok-add">${icon("plus", 15)} Adicionar conta do Grok</button>`;
+}
+
+const shq = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`;
+
+/** Abre um terminal com o `grok login` na pasta da conta (instala o grok antes, se faltar). */
+async function grokLogin(home?: string) {
+  if (!api.grokAdd) return;
+  let installed = true;
+  if (!home) ({ home, installed } = await api.grokAdd());
+  const login = `GROK_HOME=${shq(home)} grok login`;
+  // Instalar roda um script da internet: fica digitado para a pessoa conferir e dar Enter.
+  if (!installed) openCommand(`curl -fsSL https://x.ai/cli/install.sh | bash && ${login}`, false);
+  else openCommand(login, true);
+  setTimeout(() => void refreshGrok(true), 60_000);
+}
+
 export async function initAccounts(changed: () => void) {
   onChange = changed;
   void refreshCodex();
   setInterval(() => void refreshCodex(), 3 * 60_000); // backend faz cache e respeita 429
+  void refreshGrok();
+  setInterval(() => void refreshGrok(), 3 * 60_000);
   await reloadAccounts();
   void refreshUsage(true);
   // O backend faz cache (no máx. 1 consulta a cada 3 min por conta e respeita 429).
   setInterval(() => void refreshUsage(false), 3 * 60_000);
-  $footer().addEventListener("click", () => void openAccounts());
+  $footer().addEventListener("click", (e) => {
+    if ((e.target as HTMLElement).closest("[data-act=foot-toggle]")) {
+      footCollapsed = !footCollapsed;
+      try {
+        localStorage.setItem(FOOT_KEY, footCollapsed ? "1" : "0");
+      } catch {}
+      return renderFooter();
+    }
+    void openAccounts();
+  });
 }
 
 export async function reloadAccounts() {
@@ -139,14 +206,61 @@ export function rerenderFooter() {
   renderFooter();
 }
 
+const FOOT_KEY = "coliseu-accounts-collapsed";
+let footCollapsed = (() => {
+  try {
+    return localStorage.getItem(FOOT_KEY) === "1";
+  } catch {
+    return false;
+  }
+})();
+
+/** O maior uso entre 5h e 7d: é o que acaba primeiro (resumo do painel recolhido). */
+function peak(...ws: (UsageWindow | null | undefined)[]) {
+  const ps = ws.filter((w): w is UsageWindow => !!w).map((w) => Math.round(w.percent));
+  return ps.length ? Math.max(...ps) : null;
+}
+
+const MARKS = {
+  claude: () => `<span class="acc-mark m-claude" title="Claude">${claudeMark(13)}</span>`,
+  codex: () => `<span class="acc-mark m-codex" title="Codex (OpenAI)">${openaiMark(13)}</span>`,
+  grok: () => `<span class="acc-mark m-grok" title="Grok (xAI)">${grokMark(13)}</span>`,
+};
+
+function footHead(kind: keyof typeof MARKS, name: string, plan: string | null | undefined, active: boolean, p: number | null) {
+  return `<div class="acc-head">${MARKS[kind]()}<span class="acc-name">${esc(name)}</span>${active ? `<span class="acc-dot" title="Conta ativa"></span>` : ""}
+    ${plan ? `<span class="acc-plan">${esc(plan)}</span>` : ""}
+    ${footCollapsed ? `<span class="acc-peak ${p == null ? "" : level(p)}">${p == null ? "—" : `${p}%`}</span>` : ""}</div>`;
+}
+
 function renderFooter() {
   const a = accountById(activeId);
-  const u = activeId ? usage[activeId] : undefined;
+  // A ativa primeiro, as outras na ordem da lista.
+  const list = [...accounts].sort((x, y) => Number(y.id === activeId) - Number(x.id === activeId));
+  const claude = list
+    .map((acc) => {
+      const u = usage[acc.id];
+      return `<div class="foot-acc">${footHead("claude", shortName(acc), acc.plan, acc.id === activeId, peak(u?.fiveHour, u?.sevenDay))}
+        ${footCollapsed ? "" : usageBlock(u)}</div>`;
+    })
+    .join("");
+  const gk = grok
+    .filter((g) => g.loggedIn)
+    .map(
+      (g) => `<div class="foot-acc codex">${footHead("grok", grokName(g), g.plan, false, peak(g.usage))}
+        ${footCollapsed ? "" : grokBlock(g, false)}</div>`,
+    )
+    .join("");
+  const cx =
+    codex?.loggedIn && settings.ui.showCodex
+      ? `<div class="foot-acc codex">${footHead("codex", "Codex", codex.plan, false, peak(codex.fiveHour, codex.weekly))}
+          ${footCollapsed ? "" : codexBlock(false)}</div>`
+      : "";
+  $footer().classList.toggle("collapsed", footCollapsed);
   $footer().innerHTML = `
-    <div class="acc-head"><span class="acc-name">${esc(shortName(a))}</span>
-      ${a?.plan ? `<span class="acc-plan">${esc(a.plan)}</span>` : ""}<span class="acc-switch">${icon("swap", 13)}</span></div>
-    ${usageBlock(u)}
-    ${codex?.loggedIn && settings.ui.showCodex ? `<div class="acc-head codex-head"><span class="acc-name">Codex</span>${codex.plan ? `<span class="acc-plan">${esc(codex.plan)}</span>` : ""}</div>${codexBlock(false)}` : ""}`;
+    <div class="foot-top"><span>Contas</span><span class="acc-switch">${icon("swap", 13)}</span>
+      <button class="icon foot-toggle" data-act="foot-toggle" title="${footCollapsed ? "Mostrar o uso" : "Recolher"}">${icon(footCollapsed ? "chevronRight" : "chevronDown", 14)}</button></div>
+    <div class="foot-list">${claude || `<div class="acc-err">nenhuma conta</div>`}${cx}${gk}</div>`;
   $footer().title = a ? `${a.label} — clique para gerenciar contas` : "Contas";
 }
 
@@ -159,7 +273,7 @@ export const codexState = () => codex;
 
 /** Recarregar manual (o mesmo do botão da janela de contas): ignora o cache e consulta agora. */
 export async function refreshAccountsNow() {
-  await Promise.all([refreshCodex(true), refreshUsage(true, true)]);
+  await Promise.all([refreshCodex(true), refreshUsage(true, true), refreshGrok(true)]);
 }
 
 /** Troca a conta global (o mesmo do "Usar" da janela de contas). Lança em caso de falha. */
@@ -269,7 +383,7 @@ export async function openAccounts() {
   const root = document.querySelector<HTMLElement>("#modal-root")!;
   modalOpen = true;
   root.innerHTML = `<div class="backdrop"><div class="modal accounts" tabindex="-1">
-    <div class="shead"><h3>Contas do Claude</h3>
+    <div class="shead"><h3>Contas</h3>
       <span class="mtools"><button class="icon" data-act="refresh" title="Atualizar uso agora">${icon("refresh", 15)}</button>
       <button class="icon" data-act="close" title="Fechar (Esc)">${icon("x", 16)}</button></span></div>
     <p class="hint">“Usar” troca a conta global: vale para todo <code>claude</code> novo, dentro e fora do Coliseu.
@@ -279,6 +393,7 @@ export async function openAccounts() {
     <div id="acc-add"><button class="btn ghost" data-act="add">${icon("plus", 15)} Adicionar conta</button></div>
     <h4 class="sec">Codex</h4>
     <div id="codex-acc"></div>
+    ${api.grokAccounts ? `<h4 class="sec">Grok</h4><div id="grok-acc"></div>` : ""}
   </div></div>`;
   const m = root.querySelector<HTMLElement>(".modal")!;
   const close = () => {
@@ -291,8 +406,22 @@ export async function openAccounts() {
     const act = el.closest<HTMLElement>("[data-act]")?.dataset.act;
     const id = el.closest<HTMLElement>("[data-id]")?.dataset.id;
     if (act === "close") return close();
+    const gid = el.closest<HTMLElement>("[data-grok]")?.dataset.grok;
+    if (act === "grok-add") return void grokLogin().then(close);
+    if (act === "grok-login" && gid) return void grokLogin(grok.find((g) => g.id === gid)?.home).then(close);
+    if (act === "grok-remove" && gid) {
+      const g = grok.find((x) => x.id === gid);
+      if (!confirm(`Remover ${g ? grokName(g) : "esta conta"} do Coliseu?\n\nO login salvo desta conta do Grok será apagado.`)) return;
+      try {
+        await api.grokRemove?.(gid);
+      } catch (err) {
+        alert(String(err));
+      }
+      return void refreshGrok(true);
+    }
     if (act === "refresh") {
       void refreshCodex(true);
+      void refreshGrok(true);
       // Recarregar manual: ignora o cache e consulta agora.
       el.closest<HTMLElement>("[data-act]")!.classList.add("spinning");
       return void refreshUsage(true, true).finally(() =>
@@ -357,6 +486,7 @@ export async function openAccounts() {
   });
   renderModalBody();
   renderCodexCard();
+  renderGrokCards();
   m.focus();
   void reloadAccounts().then(() => refreshUsage(true));
 }

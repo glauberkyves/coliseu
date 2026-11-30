@@ -247,6 +247,14 @@ export class ChatView {
     this.scroll(true);
   }
 
+  /** Acrescenta texto no campo (ex.: caminho de arquivo solto na tela). */
+  insertText(text: string) {
+    const v = this.input.value;
+    this.input.value = v && !/\s$/.test(v) ? `${v} ${text}` : v + text;
+    this.autosize();
+    this.input.focus();
+  }
+
   focus() {
     this.input.focus();
   }

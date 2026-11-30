@@ -12,12 +12,21 @@
 //!
 //! ~/.claude/.credentials.json vira um espelho da conta ativa (para processos que
 //! não têm a variável), sincronizado "o mais novo vence" pelo expiresAt.
+//!
+//! macOS: o Claude não usa o arquivo, usa o Keychain. Sem a variável, o item
+//! "Claude Code-credentials"; com ela, "Claude Code-credentials-<8 hex do sha256
+//! do caminho>" (testado em 26/11/2026). Cada terminal ganha o próprio item, com
+//! as credenciais da conta para onde o link dele aponta, e `sync_terms` mantém
+//! item e perfil iguais ("o mais novo vence"). O link term/<termId> continua
+//! sendo o registro de qual conta o terminal usa.
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::{
     fs,
+    io::Write,
     os::unix::fs::{symlink, PermissionsExt},
+    process::{Command, Stdio},
     path::{Path, PathBuf},
     time::{SystemTime, UNIX_EPOCH},
 };
@@ -25,6 +34,11 @@ use std::{
 use crate::config::home;
 
 pub const ENV_VAR: &str = "CLAUDE_SECURESTORAGE_CONFIG_DIR";
+
+/// Variáveis de ambiente de conta para o terminal (ou chat) `term_id`.
+pub fn term_env(term_id: &str) -> Vec<(String, String)> {
+    vec![(ENV_VAR.to_owned(), term_link_path(term_id).to_string_lossy().into_owned())]
+}
 const CLIENT_ID: &str = "9d1c250a-e61b-44d9-88ed-5944d1962f5e";
 const TOKEN_URL: &str = "https://platform.claude.com/v1/oauth/token";
 const USAGE_URL: &str = "https://api.anthropic.com/api/oauth/usage";
@@ -95,6 +109,91 @@ fn claude_creds() -> PathBuf {
 }
 fn claude_json() -> PathBuf {
     home().join(".claude.json")
+}
+
+// ---------- Keychain (macOS) ----------
+
+const KEYCHAIN: bool = cfg!(target_os = "macos");
+const KC_SERVICE: &str = "Claude Code-credentials";
+
+/// Item que o Claude procura quando $CLAUDE_SECURESTORAGE_CONFIG_DIR = `dir`.
+fn kc_service_for(dir: &Path) -> String {
+    use sha2::{Digest, Sha256};
+    let h = Sha256::digest(dir.to_string_lossy().as_bytes());
+    let hex: String = h.iter().take(4).map(|b| format!("{b:02x}")).collect();
+    format!("{KC_SERVICE}-{hex}")
+}
+
+fn security(args: &[&str]) -> Option<std::process::Output> {
+    Command::new("/usr/bin/security").args(args).stdin(Stdio::null()).output().ok()
+}
+
+fn kc_read(service: &str) -> Option<Value> {
+    let out = security(&["find-generic-password", "-s", service, "-w"]).filter(|o| o.status.success())?;
+    let txt = String::from_utf8_lossy(&out.stdout).trim().to_owned();
+    if let Ok(v) = serde_json::from_str(&txt) {
+        return Some(v);
+    }
+    // Com bytes fora do ASCII o `security -w` mostra o valor em hexadecimal.
+    let bytes: Option<Vec<u8>> = (0..txt.len())
+        .step_by(2)
+        .map(|i| txt.get(i..i + 2).and_then(|h| u8::from_str_radix(h, 16).ok()))
+        .collect();
+    serde_json::from_slice(&bytes?).ok()
+}
+
+/// Conta (acct) do item, se já existe: atualizar com outra conta criaria um item duplicado.
+fn kc_account(service: &str) -> String {
+    security(&["find-generic-password", "-s", service])
+        .filter(|o| o.status.success())
+        .and_then(|o| {
+            let txt = String::from_utf8_lossy(&o.stdout).into_owned();
+            let rest = txt.split("\"acct\"<blob>=\"").nth(1)?;
+            Some(rest.split('"').next()?.to_owned())
+        })
+        .unwrap_or_else(|| std::env::var("USER").unwrap_or_else(|_| home().file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()))
+}
+
+/// Grava pelo modo interativo do `security` (o segredo não aparece na lista de processos).
+fn kc_write(service: &str, v: &Value) -> anyhow::Result<()> {
+    let hex: String = serde_json::to_vec(v)?.iter().map(|b| format!("{b:02x}")).collect();
+    let acct = kc_account(service);
+    let mut child = Command::new("/usr/bin/security")
+        .arg("-i")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()?;
+    {
+        let mut stdin = child.stdin.take().ok_or_else(|| anyhow::anyhow!("security sem stdin"))?;
+        writeln!(stdin, "add-generic-password -U -a \"{acct}\" -s \"{service}\" -X \"{hex}\"")?;
+    }
+    child.wait()?;
+    if kc_read(service).as_ref() != Some(v) {
+        anyhow::bail!("não consegui gravar no Keychain ({service})");
+    }
+    Ok(())
+}
+
+fn kc_delete(service: &str) {
+    let _ = security(&["delete-generic-password", "-s", service]);
+}
+
+/// Credenciais que o Claude usa sem a variável (Keychain no macOS, arquivo no Linux).
+fn global_creds() -> Option<Value> {
+    if KEYCHAIN {
+        kc_read(KC_SERVICE)
+    } else {
+        read_json(&claude_creds())
+    }
+}
+
+fn write_global_creds(v: &Value) -> anyhow::Result<()> {
+    if KEYCHAIN {
+        kc_write(KC_SERVICE, v)
+    } else {
+        write_secret(&claude_creds(), v)
+    }
 }
 
 fn read_json(p: &Path) -> Option<Value> {
@@ -178,7 +277,7 @@ pub fn update_alias(id: &str, alias: Option<String>) -> anyhow::Result<()> {
 fn import() -> anyhow::Result<()> {
     let global_oauth = read_json(&claude_json()).map(|v| v["oauthAccount"].clone()).unwrap_or(Value::Null);
     let global_uuid = global_oauth["accountUuid"].as_str().map(str::to_owned);
-    let global_creds = read_json(&claude_creds());
+    let global_creds = global_creds();
 
     let tokaware = home().join(".local/share/tokaware/data/cli-profiles/claude");
     let mut imported_global = false;
@@ -419,9 +518,11 @@ pub async fn login_finish(flow_id: &str, pasted: &str) -> anyhow::Result<Profile
 
     // Se for a conta ativa, o espelho ~/.claude também recebe as credenciais novas.
     if active_id().as_deref() == Some(prof.id.as_str()) {
-        write_secret(&claude_creds(), &creds)?;
+        write_global_creds(&creds)?;
         write_global_oauth(&prof.oauth_account)?;
     }
+    // Login refeito de uma conta já em uso: os terminais dela recebem o token novo.
+    force_terms(&prof.id);
     Ok(prof)
 }
 
@@ -452,8 +553,14 @@ pub fn remove(id: &str) -> anyhow::Result<()> {
 
 // ---------- Espelho ~/.claude ----------
 
-/// Mantém ~/.claude/.credentials.json e o perfil ativo iguais: o mais novo vence.
+/// Mantém o espelho global, os itens dos terminais (macOS) e os perfis iguais.
 pub fn sync_mirror() {
+    sync_global();
+    sync_terms();
+}
+
+/// Mantém ~/.claude/.credentials.json (Keychain no macOS) e o perfil ativo iguais: o mais novo vence.
+fn sync_global() {
     let Some(id) = active_id() else { return };
     let Some(prof) = list().into_iter().find(|p| p.id == id) else { return };
     // Só sincroniza se o ~/.claude ainda for da mesma conta.
@@ -462,14 +569,14 @@ pub fn sync_mirror() {
         return;
     }
     let pfile = profile_dir(&id).join(CREDS);
-    let (Some(g), Some(p)) = (read_json(&claude_creds()), read_json(&pfile)) else { return };
+    let (Some(g), Some(p)) = (global_creds(), read_json(&pfile)) else { return };
     if g == p {
         return;
     }
     let r = if expires_at(&g) > expires_at(&p) {
         write_secret(&pfile, &g)
     } else if expires_at(&p) > expires_at(&g) {
-        write_secret(&claude_creds(), &p)
+        write_global_creds(&p)
     } else {
         Ok(())
     };
@@ -486,8 +593,9 @@ pub fn switch(id: &str) -> anyhow::Result<()> {
     sync_mirror(); // salva o token mais novo da conta que está saindo
     relink(&dir, &current_link())?;
     // Espelho para processos sem a variável + e-mail certo no /status.
-    write_secret(&claude_creds(), &creds)?;
+    write_global_creds(&creds)?;
     write_global_oauth(&prof.oauth_account)?;
+    sync_terms(); // terminais que seguem a global passam para a conta nova
     Ok(())
 }
 
@@ -506,10 +614,85 @@ pub fn set_term_account(term_id: &str, account: Option<&str>) -> anyhow::Result<
         None => current_link(),
     };
     fs::create_dir_all(term_dir())?;
-    relink(&target, &term_link_path(term_id))
+    relink(&target, &term_link_path(term_id))?;
+    if KEYCHAIN {
+        // O item tem de existir antes de o claude abrir no terminal.
+        let mut seen = TERM_SEEN.lock();
+        if let Some(pid) = term_target(term_id) {
+            let creds = read_json(&profile_dir(&pid).join(CREDS)).ok_or_else(|| anyhow::anyhow!("credenciais da conta não encontradas"))?;
+            let svc = kc_service_for(&term_link_path(term_id));
+            if seen.get(term_id) == Some(&pid) && kc_read(&svc).is_some() {
+                return Ok(()); // mesma conta: o sync cuida (o item pode ter um token mais novo)
+            }
+            kc_write(&svc, &creds)?;
+            seen.insert(term_id.to_owned(), pid);
+        }
+    }
+    Ok(())
+}
+
+/// Conta (id do perfil) para onde o link do terminal aponta.
+fn term_target(term_id: &str) -> Option<String> {
+    let t = fs::read_link(term_link_path(term_id)).ok()?;
+    if t == current_link() {
+        return active_id();
+    }
+    t.file_name()?.to_str().map(str::to_owned)
+}
+
+/// termId → conta cujas credenciais estão no item do terminal (macOS).
+/// Vazio ao abrir o app: aí vale "o mais novo vence", porque o link não mudou.
+static TERM_SEEN: std::sync::LazyLock<parking_lot::Mutex<std::collections::HashMap<String, String>>> =
+    std::sync::LazyLock::new(Default::default);
+
+/// macOS: item de cada terminal × perfil da conta dele. Conta trocada → o item
+/// recebe as credenciais da conta nova; mesma conta → o token mais novo vence.
+fn sync_terms() {
+    if !KEYCHAIN {
+        return;
+    }
+    let mut seen = TERM_SEEN.lock();
+    for e in fs::read_dir(term_dir()).into_iter().flatten().flatten() {
+        let tid = e.file_name().to_string_lossy().into_owned();
+        let Some(pid) = term_target(&tid) else { continue };
+        let pfile = profile_dir(&pid).join(CREDS);
+        let Some(p) = read_json(&pfile) else { continue };
+        let svc = kc_service_for(&term_link_path(&tid));
+        let switched = seen.get(&tid).is_some_and(|old| *old != pid);
+        let r = match kc_read(&svc) {
+            Some(t) if !switched && t == p => Ok(()),
+            Some(t) if !switched && expires_at(&t) > expires_at(&p) => write_secret(&pfile, &t),
+            _ => kc_write(&svc, &p),
+        };
+        match r {
+            Ok(()) => {
+                seen.insert(tid, pid);
+            }
+            Err(e) => eprintln!("[coliseu] sync do terminal {tid} falhou: {e}"),
+        }
+    }
+}
+
+/// Grava as credenciais do perfil nos itens de todos os terminais dessa conta.
+fn force_terms(pid: &str) {
+    if !KEYCHAIN {
+        return;
+    }
+    let mut seen = TERM_SEEN.lock();
+    let Some(p) = read_json(&profile_dir(pid).join(CREDS)) else { return };
+    for e in fs::read_dir(term_dir()).into_iter().flatten().flatten() {
+        let tid = e.file_name().to_string_lossy().into_owned();
+        if term_target(&tid).as_deref() == Some(pid) && kc_write(&kc_service_for(&term_link_path(&tid)), &p).is_ok() {
+            seen.insert(tid, pid.to_owned());
+        }
+    }
 }
 
 pub fn remove_term(term_id: &str) {
+    if KEYCHAIN {
+        kc_delete(&kc_service_for(&term_link_path(term_id)));
+        TERM_SEEN.lock().remove(term_id);
+    }
     let _ = fs::remove_file(term_link_path(term_id));
 }
 
@@ -518,7 +701,7 @@ pub fn prune_terms(live: &[String]) {
     for e in fs::read_dir(term_dir()).into_iter().flatten().flatten() {
         let n = e.file_name().to_string_lossy().into_owned();
         if !live.contains(&n) {
-            let _ = fs::remove_file(e.path());
+            remove_term(&n);
         }
     }
 }
@@ -711,5 +894,41 @@ mod login_tests {
         let s = super::login_begin();
         println!("{}", s.url);
         assert!(s.url.contains("code_challenge_method=S256"));
+    }
+}
+
+#[cfg(test)]
+mod platform_tests {
+    use super::*;
+
+    #[test]
+    fn term_env_points_to_term_link() {
+        let env = term_env("abc");
+        assert_eq!(env.len(), 1);
+        assert_eq!(env[0].0, ENV_VAR);
+        assert!(env[0].1.ends_with("abc"));
+    }
+
+    /// Mesmo nome que o Claude usa: sha256 do caminho, 8 hex (conferido com
+    /// `claude auth status` em 26/11/2026: /tmp/coliseu-probe → 44e3d1be).
+    #[test]
+    fn keychain_service_name() {
+        assert_eq!(kc_service_for(Path::new("/tmp/coliseu-probe")), "Claude Code-credentials-44e3d1be");
+    }
+
+    /// Grava, lê e apaga um item de teste no Keychain: `cargo test --lib keychain_roundtrip -- --ignored`
+    #[test]
+    #[ignore]
+    #[cfg(target_os = "macos")]
+    fn keychain_roundtrip() {
+        let svc = "coliseu-teste-roundtrip";
+        let v = serde_json::json!({ "claudeAiOauth": { "accessToken": "falso \"aspas\" ç", "expiresAt": 1 } });
+        kc_write(svc, &v).unwrap();
+        assert_eq!(kc_read(svc), Some(v.clone()));
+        let v2 = serde_json::json!({ "claudeAiOauth": { "accessToken": "outro", "expiresAt": 2 } });
+        kc_write(svc, &v2).unwrap(); // -U atualiza o mesmo item
+        assert_eq!(kc_read(svc), Some(v2));
+        kc_delete(svc);
+        assert_eq!(kc_read(svc), None);
     }
 }

@@ -1,11 +1,12 @@
 // Temas: tokens de CSS (em styles.css, por [data-theme]) + paleta do terminal.
 import type { ITheme } from "@xterm/xterm";
 
-export type ThemeId = "preto" | "grafite" | "claro";
+export type ThemeId = "preto" | "grafite" | "gruvbox" | "claro";
 
 export const THEMES: { id: ThemeId; label: string; desc: string }[] = [
   { id: "preto", label: "Preto", desc: "Fundo preto, contraste alto" },
   { id: "grafite", label: "Grafite", desc: "Cinza-escuro, mais suave" },
+  { id: "gruvbox", label: "Gruvbox", desc: "Gruvbox Material Dark, tons quentes" },
   { id: "claro", label: "Claro", desc: "Fundo branco" },
 ];
 
@@ -38,6 +39,22 @@ export const TERM_THEMES: Record<ThemeId, ITheme> = {
     scrollbarSliderBackground: "#ffffff14",
     scrollbarSliderHoverBackground: "#ffffff26",
     scrollbarSliderActiveBackground: "#ffffff33",
+  },
+  // Mesma paleta do tema "Gruvbox Material Dark" do Ghostty.
+  gruvbox: {
+    black: "#282828", red: "#ea6962", green: "#a9b665", yellow: "#d8a657",
+    blue: "#7daea3", magenta: "#d3869b", cyan: "#89b482", white: "#d4be98",
+    brightBlack: "#7c6f64", brightRed: "#ea6962", brightGreen: "#a9b665", brightYellow: "#d8a657",
+    brightBlue: "#7daea3", brightMagenta: "#d3869b", brightCyan: "#89b482", brightWhite: "#ddc7a1",
+    background: "#282828",
+    foreground: "#d4be98",
+    cursor: "#d4be98",
+    cursorAccent: "#282828",
+    selectionBackground: "#d4be98",
+    selectionForeground: "#282828",
+    scrollbarSliderBackground: "#d4be9814",
+    scrollbarSliderHoverBackground: "#d4be9826",
+    scrollbarSliderActiveBackground: "#d4be9833",
   },
   claro: {
     background: "#ffffff",

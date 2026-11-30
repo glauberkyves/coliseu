@@ -24,14 +24,21 @@ export function shouldOnboard(terminals: number) {
 }
 
 const COLORS = ["#a855f7", "#f59e0b", "#22c55e", "#3b82f6", "#ef4444", "#ec4899", "#14b8a6", "#e5e5e5"];
-const APT: Record<string, string> = { tmux: "tmux", node: "nodejs", gh: "gh", xdotool: "xdotool" };
-const TOOLS: [string, string, string, string, boolean][] = [
+const IS_MAC = navigator.userAgent.includes("Mac");
+/** Pacotes do gerenciador do sistema: Homebrew no macOS, apt no Ubuntu/Debian. */
+const PKG: Record<string, string> = IS_MAC
+  ? { tmux: "tmux", node: "node", gh: "gh" }
+  : { tmux: "tmux", node: "nodejs", gh: "gh", xdotool: "xdotool" };
+const pkgInstall = (pkgs: string[]) => (IS_MAC ? `brew install ${pkgs.join(" ")}` : `sudo apt install -y ${pkgs.join(" ")}`);
+const ALL_TOOLS: [string, string, string, string, boolean][] = [
   ["tmux", "🧱", "tmux", "Mantém as sessões vivas mesmo se o app fechar.", true],
   ["claude", "✳️", "Claude Code", "O agente que o Coliseu organiza.", true],
   ["node", "🟢", "Node.js", "Necessário para o modo chat.", true],
   ["gh", "🐙", "GitHub CLI", "Painel de pull requests.", false],
   ["xdotool", "🪟", "xdotool", "Clicar numa notificação traz o Coliseu para a frente.", false],
 ];
+// No macOS a janela vem para a frente sem xdotool.
+const TOOLS = ALL_TOOLS.filter(([k]) => !IS_MAC || k !== "xdotool");
 
 interface Step {
   id: string;
@@ -177,6 +184,12 @@ function welcome(el: HTMLElement) {
   el.append(h(`<p class="ob-lead small">Os passos opcionais (GitHub, navegador e celular) podem ficar para depois. Tudo aqui também está em Configurações.</p>`));
 }
 
+function tailscaleUp() {
+  // macOS: o app do Tailscale faz o login; no Linux, o daemon pelo sudo.
+  if (IS_MAC) return has("tailscale") ? "open -a Tailscale" : "brew install --cask tailscale && open -a Tailscale";
+  return has("tailscale") ? "sudo tailscale up" : "curl -fsSL https://tailscale.com/install.sh | sh && sudo tailscale up";
+}
+
 function tools(el: HTMLElement) {
   const missingReq = TOOLS.filter(([k, , , , req]) => req && !has(k));
   el.append(head("🧰", "Primeiro, as ferramentas.",
@@ -185,11 +198,13 @@ function tools(el: HTMLElement) {
       : "Conferimos o que o Coliseu usa neste PC. O essencial já está aqui; os opcionais liberam recursos extras."));
   el.append(h(`<div class="ob-checks">${TOOLS.map(([k, ic, name, why, req]) => `<div class="ob-check"><span class="ic">${ic}</span><div><b>${name}</b><small>${why}</small></div>
     <span class="ob-chip ${has(k) ? "ok" : "no"}">${has(k) ? "instalado" : req ? "falta" : "falta · opcional"}</span></div>`).join("")}</div>`));
-  const apt = Object.keys(APT).filter((k) => !has(k));
+  const missing = Object.keys(PKG).filter((k) => !has(k));
   if (!has("claude")) el.append(termLine("curl -fsSL https://claude.ai/install.sh | bash", () => has("claude")));
-  if (apt.length) {
-    el.append(termLine(`sudo apt install -y ${apt.map((k) => APT[k]).join(" ")}`, () => apt.every(has)));
-    el.append(h(`<p class="ob-hint">A senha do sudo é digitada aqui mesmo, como em qualquer terminal. Fora do Ubuntu/Debian, instale pelo gerenciador da sua distro.</p>`));
+  if (missing.length) {
+    el.append(termLine(pkgInstall(missing.map((k) => PKG[k])), () => missing.every(has)));
+    el.append(h(IS_MAC
+      ? `<p class="ob-hint">Usa o <a href="https://brew.sh" target="_blank">Homebrew</a>; instale-o antes se o comando não existir.</p>`
+      : `<p class="ob-hint">A senha do sudo é digitada aqui mesmo, como em qualquer terminal. Fora do Ubuntu/Debian, instale pelo gerenciador da sua distro.</p>`));
   }
 }
 
@@ -330,7 +345,7 @@ function github(el: HTMLElement) {
   el.append(head("🐙", "Acompanhe suas PRs.",
     "Conecte o GitHub e o Coliseu mostra suas pull requests abertas, com o que está esperando você em destaque.", "opcional"));
   if (!has("gh")) {
-    el.append(termLine("sudo apt install -y gh", () => has("gh")));
+    el.append(termLine(pkgInstall(["gh"]), () => has("gh")));
     el.append(h(`<p class="ob-hint">Primeiro o GitHub CLI. Depois de instalar, o login aparece aqui.</p>`));
   } else if (!check.ghUser) {
     el.append(termLine("gh auth login --web --git-protocol https", () => !!check.ghUser));
@@ -500,7 +515,7 @@ async function phone(el: HTMLElement) {
       side: "pc", done: ts, title: "Conecte este PC ao Tailscale", doneTitle: "PC na sua rede Tailscale",
       body: () => frag(
         p("O Tailscale liga seus aparelhos numa rede só sua. Rode abaixo e entre na sua conta quando o navegador abrir (é grátis)."),
-        termLine(has("tailscale") ? "sudo tailscale up" : "curl -fsSL https://tailscale.com/install.sh | sh && sudo tailscale up", () => has("tailscale") && check.tsRunning),
+        termLine(tailscaleUp(), () => has("tailscale") && check.tsRunning),
       ),
     },
     {
