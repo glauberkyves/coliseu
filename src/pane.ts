@@ -71,6 +71,7 @@ export class Pane {
   private attached = false;
   private resizeTimer = 0;
   private ro: ResizeObserver;
+  private claimed = false;
 
   constructor(readonly id: string, private onKey: KeyHandler, onFocus: () => void) {
     this.el = document.createElement("div");
@@ -308,6 +309,7 @@ export class Pane {
 
   markDetached() {
     this.attached = false;
+    this.claimed = false;
   }
 
   private scheduleFit() {
@@ -326,7 +328,7 @@ export class Pane {
     if (this.term.cols !== cols || this.term.rows !== rows || !this.attached) {
       api.termResize(this.id, this.term.cols, this.term.rows);
       // Janela em tamanho "manual" (ver claim): reafirma o tamanho após redimensionar.
-      if (this.el.contains(document.activeElement)) setTimeout(() => this.claim(), 60);
+      if (this.claimed || this.el.contains(document.activeElement)) setTimeout(() => this.claim(), 60);
     }
   }
 
@@ -336,7 +338,9 @@ export class Pane {
 
   /** Este aparelho assume o terminal (janela tmux = tamanho deste xterm). */
   claim() {
-    if (this.term.cols && this.term.rows) api.termClaim(this.id, this.term.cols, this.term.rows);
+    if (!this.term.cols || !this.term.rows) return;
+    this.claimed = true;
+    api.termClaim(this.id, this.term.cols, this.term.rows);
   }
 
   /**
