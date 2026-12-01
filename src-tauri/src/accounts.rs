@@ -115,6 +115,7 @@ fn claude_json() -> PathBuf {
 
 const KEYCHAIN: bool = cfg!(target_os = "macos");
 const KC_SERVICE: &str = "Claude Code-credentials";
+const KC_LINE_MAX: usize = 4000;
 
 /// Item que o Claude procura quando $CLAUDE_SECURESTORAGE_CONFIG_DIR = `dir`.
 fn kc_service_for(dir: &Path) -> String {
@@ -158,17 +159,22 @@ fn kc_account(service: &str) -> String {
 fn kc_write(service: &str, v: &Value) -> anyhow::Result<()> {
     let hex: String = serde_json::to_vec(v)?.iter().map(|b| format!("{b:02x}")).collect();
     let acct = kc_account(service);
-    let mut child = Command::new("/usr/bin/security")
-        .arg("-i")
-        .stdin(Stdio::piped())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()?;
-    {
-        let mut stdin = child.stdin.take().ok_or_else(|| anyhow::anyhow!("security sem stdin"))?;
-        writeln!(stdin, "add-generic-password -U -a \"{acct}\" -s \"{service}\" -X \"{hex}\"")?;
+    let line = format!("add-generic-password -U -a \"{acct}\" -s \"{service}\" -X \"{hex}\"");
+    if line.len() < KC_LINE_MAX {
+        let mut child = Command::new("/usr/bin/security")
+            .arg("-i")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()?;
+        {
+            let mut stdin = child.stdin.take().ok_or_else(|| anyhow::anyhow!("security sem stdin"))?;
+            writeln!(stdin, "{line}")?;
+        }
+        child.wait()?;
+    } else {
+        security(&["add-generic-password", "-U", "-a", &acct, "-s", service, "-X", &hex]);
     }
-    child.wait()?;
     if kc_read(service).as_ref() != Some(v) {
         anyhow::bail!("não consegui gravar no Keychain ({service})");
     }
