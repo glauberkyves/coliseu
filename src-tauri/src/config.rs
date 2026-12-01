@@ -30,6 +30,16 @@ pub struct Terminal {
     pub created_at: u64,
 }
 
+#[derive(Serialize, Deserialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct Proc {
+    pub id: String,
+    pub group_id: String,
+    pub name: String,
+    pub cmd: String,
+    pub cwd: String,
+}
+
 #[derive(Serialize, Deserialize, Clone, Debug, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct Config {
@@ -44,6 +54,8 @@ pub struct Config {
     /// Acesso pelo celular (servidor web na rede Tailscale).
     #[serde(default)]
     pub remote: RemoteCfg,
+    #[serde(default)]
+    pub procs: Vec<Proc>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -122,6 +134,7 @@ fn defaults() -> Config {
         layout: serde_json::Value::Null,
         settings: serde_json::Value::Null,
         remote: RemoteCfg::default(),
+        procs: vec![],
     }
 }
 

@@ -135,6 +135,10 @@ pub fn claim_size(name: &str, cols: u16, rows: u16) {
 }
 
 /// Digita uma linha no terminal e aperta Enter.
+pub fn send_key(name: &str, key: &str) {
+    let _ = run(&["send-keys", "-t", &format!("={name}:"), key]);
+}
+
 pub fn send_line(name: &str, line: &str) {
     let t = format!("={name}:");
     let _ = run(&["send-keys", "-t", &t, "-l", line]);

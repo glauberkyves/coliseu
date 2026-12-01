@@ -31,6 +31,28 @@ export interface Config {
   terminals: Terminal[];
   layout: unknown;
   settings: unknown;
+  procs?: Proc[];
+}
+
+export interface Proc {
+  id: string;
+  groupId: string;
+  name: string;
+  cmd: string;
+  cwd: string;
+}
+
+export interface ProcStatus {
+  alive: boolean;
+  running: boolean;
+  command: string;
+  port?: number | null;
+}
+
+export interface ProcSuggestion {
+  name: string;
+  cmd: string;
+  cwd: string;
 }
 
 export interface SubAgent {
@@ -276,6 +298,12 @@ export interface Transport {
   layoutSave(layout: unknown): void;
   settingsSave(settings: unknown): void;
   shellsList?(): Promise<string[]>;
+  procsStatus?(): Promise<Record<string, ProcStatus>>;
+  procUpsert?(proc: Proc): Promise<Config>;
+  procRemove?(id: string): Promise<Config>;
+  procStart?(id: string): Promise<void>;
+  procStop?(id: string): void;
+  procSuggest?(groupId: string): Promise<ProcSuggestion[]>;
   /** `push`: também manda para os celulares inscritos (Web Push). */
   notify(title: string, body: string, termId: string | undefined, sound: boolean, push?: boolean, desktop?: boolean): void;
   /** Web Push (docs/NOTIFY_SPEC.md). */
@@ -411,6 +439,12 @@ export const tauriTransport: Transport = {
   layoutSave: (layout) => void invoke("layout_save", { layout }),
   settingsSave: (settings) => void invoke("settings_save", { settings }),
   shellsList: () => invoke("shells_list"),
+  procsStatus: () => invoke("procs_status"),
+  procUpsert: (proc) => invoke("proc_upsert", { proc }),
+  procRemove: (id) => invoke("proc_remove", { id }),
+  procStart: (id) => invoke("proc_start", { id }),
+  procStop: (id) => void invoke("proc_stop", { id }),
+  procSuggest: (groupId) => invoke("proc_suggest", { groupId }),
   notify: (title, body, termId, sound, push, desktop = true) => void invoke("notify", { title, body, termId, sound, push: !!push, desktop }),
   pushKey: () => invoke("push_key"),
   pushSubscribe: (endpoint, p256dh, auth, label) => invoke("push_subscribe", { endpoint, p256dh, auth, label }),

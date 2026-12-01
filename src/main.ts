@@ -23,6 +23,7 @@ import { homeTab } from "./mobile/home";
 import { createConvoBar } from "./mobile/convo";
 import { accountsTab, prsTab } from "./mobile/pages";
 import { filesOpen, initFiles, renderFiles, toggleFiles } from "./files";
+import { initRun, refitRun, renderRun, runningCount } from "./run";
 import { initViewer, openFile } from "./viewer";
 
 // ---------- Estado ----------
@@ -382,6 +383,7 @@ function handleKey(e: KeyboardEvent): boolean {
       case "KeyF": { const id = activePaneId(); if (id) panes.get(id)?.openSearch(); return true; }
       case "KeyP": { if (prsEnabled()) setView(view === "prs" ? "terms" : "prs"); return true; }
       case "KeyB": { if (!MOBILE) toggleFiles(); return true; }
+      case "KeyL": { if (!MOBILE) setView(view === "run" ? "terms" : "run"); return true; }
     }
   }
   if (e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey && e.code === "KeyB" && !MOBILE) {
@@ -1338,9 +1340,9 @@ function toast(msg: string) {
 
 // ---------- Tela de PRs ----------
 
-let view: "terms" | "prs" | "file" = "terms";
+let view: "terms" | "prs" | "file" | "run" = "terms";
 
-function setView(v: "terms" | "prs" | "file") {
+function setView(v: "terms" | "prs" | "file" | "run") {
   if (v === "prs" && !prsEnabled()) v = "terms";
   view = v;
   const prs = v === "prs";
@@ -1348,6 +1350,11 @@ function setView(v: "terms" | "prs" | "file") {
   $("#workspace").hidden = v !== "terms";
   $("#prs-view").hidden = !prs;
   $("#file-view").hidden = v !== "file";
+  $("#run-view").hidden = v !== "run";
+  if (v === "run") {
+    renderRun();
+    refitRun();
+  }
   document.body.classList.toggle("view-prs", prs);
   if (prs) renderPrs();
   renderNav();
@@ -1369,6 +1376,11 @@ function renderNav() {
   f.hidden = MOBILE;
   f.classList.toggle("on", filesOpen());
   f.innerHTML = `${icon("folder", 15)}<span>Arquivos</span>`;
+  const r = $("#nav-run");
+  r.hidden = MOBILE || !api.procsStatus;
+  r.classList.toggle("on", view === "run");
+  const n = runningCount();
+  r.innerHTML = `${icon("terminal", 15)}<span>Janelas</span>${n ? `<b class="pill s-done" title="rodando algo">${n}</b>` : ""}`;
 }
 
 function notifyPr(title: string, body: string) {
@@ -1586,6 +1598,7 @@ function initSidebarResize() {
 api.onChatEvent(onChatEvent);
 
 api.onTermExit(({ id, gone }) => {
+  if (id.startsWith("proc-")) return;
   if (gone) {
     if (settings.notify.exited) notifyTerm(id, "Terminal encerrado", term(id)?.cwd ?? "");
     removePane(id);
@@ -1823,6 +1836,16 @@ async function boot() {
       },
     });
     $("#nav-files").addEventListener("click", () => toggleFiles());
+    $("#nav-run").addEventListener("click", () => setView(view === "run" ? "terms" : "run"));
+    initRun({
+      cfg: () => cfg,
+      setCfg: (c) => (cfg = { ...c, layout: cfg.layout }),
+      activeGroupId,
+      form: formDialog,
+      toast,
+      visible: () => view === "run",
+      onChange: renderNav,
+    });
     initViewer({ show: () => setView("file"), hide: () => setView("terms"), toast, confirm: confirmDialog });
   }
   await pollStatus();

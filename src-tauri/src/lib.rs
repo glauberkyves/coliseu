@@ -13,6 +13,7 @@ mod onboard;
 mod update;
 mod platform;
 mod procinfo;
+mod procs;
 mod prs;
 mod pty;
 mod push;
@@ -83,7 +84,7 @@ fn reconcile(cfg: &mut Config) {
         let panes = tmux::panes();
         for s in live {
             let Some(id) = s.strip_prefix("cs-") else { continue };
-            if cfg.terminals.iter().any(|t| t.id == id) {
+            if id.starts_with(procs::PREFIX) || cfg.terminals.iter().any(|t| t.id == id) {
                 continue;
             }
             let cwd = panes.get(&s).map(|p| p.path.clone()).unwrap_or_default();
@@ -132,9 +133,66 @@ fn group_delete(st: State<AppState>, id: String) -> Res<Config> {
         return Err("Feche os terminais do grupo antes de removê-lo.".into());
     }
     cfg.groups.retain(|g| g.id != id);
+    for p in cfg.procs.iter().filter(|p| p.group_id == id) {
+        procs::remove(&p.id);
+    }
+    cfg.procs.retain(|p| p.group_id != id);
     persist(&cfg);
     Ok(cfg.clone())
 }
+
+fn proc_by_id(st: &State<AppState>, id: &str) -> Res<config::Proc> {
+    st.cfg.lock().procs.iter().find(|p| p.id == id).cloned().ok_or_else(|| "processo não encontrado".into())
+}
+
+#[tauri::command]
+fn procs_status(st: State<AppState>) -> HashMap<String, procs::ProcStatus> {
+    let list = st.cfg.lock().procs.clone();
+    procs::status(&list)
+}
+
+#[tauri::command]
+fn proc_upsert(st: State<AppState>, mut proc: config::Proc) -> Res<Config> {
+    if !proc.id.starts_with(procs::PREFIX) {
+        proc.id = format!("{}{}", procs::PREFIX, &uuid::Uuid::new_v4().simple().to_string()[..8]);
+    }
+    let mut cfg = st.cfg.lock();
+    if !cfg.groups.iter().any(|g| g.id == proc.group_id) {
+        return Err("grupo não encontrado".into());
+    }
+    match cfg.procs.iter_mut().find(|p| p.id == proc.id) {
+        Some(p) => *p = proc,
+        None => cfg.procs.push(proc),
+    }
+    persist(&cfg);
+    Ok(cfg.clone())
+}
+
+#[tauri::command]
+fn proc_remove(st: State<AppState>, id: String) -> Config {
+    procs::remove(&id);
+    let mut cfg = st.cfg.lock();
+    cfg.procs.retain(|p| p.id != id);
+    persist(&cfg);
+    cfg.clone()
+}
+
+#[tauri::command]
+fn proc_start(st: State<AppState>, id: String) -> Res<()> {
+    procs::start(&proc_by_id(&st, &id)?).map_err(err)
+}
+
+#[tauri::command]
+fn proc_stop(id: String) {
+    procs::stop(&id);
+}
+
+#[tauri::command]
+fn proc_suggest(st: State<AppState>, group_id: String) -> Res<Vec<procs::Suggestion>> {
+    let g = st.cfg.lock().groups.iter().find(|g| g.id == group_id).cloned().ok_or("grupo não encontrado")?;
+    Ok(procs::suggest(&g))
+}
+
 
 #[tauri::command]
 fn term_create(
@@ -800,6 +858,12 @@ pub fn run() {
             layout_save,
             settings_save,
             shells_list,
+            procs_status,
+            proc_upsert,
+            proc_remove,
+            proc_start,
+            proc_stop,
+            proc_suggest,
             accounts_list,
             account_switch,
             account_alias,

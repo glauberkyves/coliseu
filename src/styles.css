@@ -1641,3 +1641,45 @@ body.mobile .chat-cwd { display: none; }
 .navc-hint .nav-on { animation: none; }
 @keyframes nav-pulso { 50% { opacity: .45; } }
 #nav-box { display: flex; flex-direction: column; gap: 18px; }
+
+#run-view { flex: 1; min-height: 0; display: flex; flex-direction: column; background: var(--bg); }
+#run-view[hidden] { display: none; }
+.run-bar { display: flex; align-items: center; gap: 8px; height: 46px; padding: 0 12px; background: var(--surface); border-bottom: 1px solid var(--border); flex: none; }
+.run-bar .spacer, .run-head .spacer { flex: 1; }
+.run-groups { display: flex; gap: 4px; min-width: 0; overflow-x: auto; }
+.run-group { display: inline-flex; align-items: center; gap: 7px; height: 30px; padding: 0 12px; border: none; border-radius: 7px; background: none; color: var(--text-2); font-size: 12.5px; white-space: nowrap; }
+.run-group:hover { background: var(--surface-2); color: var(--text); }
+.run-group.on { background: var(--surface-3); color: var(--text); }
+.run-bar .seg { display: flex; background: var(--surface-2); border-radius: 7px; padding: 2px; }
+.run-bar .seg button { height: 24px; min-width: 26px; padding: 0 8px; border: none; background: none; color: var(--muted); font-size: 12px; border-radius: 5px; justify-content: center; }
+.run-bar .seg button.on { background: var(--surface-3); color: var(--text); }
+.run-hint { margin: 4px 2px; color: var(--muted); font-size: 12.5px; }
+.run-grid { flex: 1; min-height: 0; overflow-y: auto; padding: 12px; display: grid; grid-template-columns: repeat(var(--cols, 2), minmax(0, 1fr)); gap: 12px; align-content: start; }
+.run-grid.has-max .run-tile:not(.max) { display: none; }
+.run-tile { display: flex; flex-direction: column; min-height: 160px; border: 1px solid var(--border); border-radius: 10px; background: var(--bg); overflow: hidden; resize: vertical; }
+.run-tile.max { grid-column: 1 / -1; height: calc(100% - 2px) !important; resize: none; }
+.run-grid.has-max { grid-template-rows: 1fr; }
+.run-head { display: flex; align-items: center; gap: 6px; height: 38px; padding: 0 6px 0 12px; border-bottom: 1px solid var(--border); background: var(--surface); flex: none; min-width: 0; }
+.run-head .icon { width: 26px; height: 26px; padding: 0; justify-content: center; }
+.run-dot { width: 8px; height: 8px; border-radius: 50%; flex: none; background: var(--muted); }
+.run-dot.running { background: var(--s-done); box-shadow: 0 0 0 3px color-mix(in srgb, var(--s-done) 20%, transparent); }
+.run-title { display: flex; align-items: baseline; gap: 8px; min-width: 0; overflow: hidden; }
+.run-title b { font-size: 13px; white-space: nowrap; }
+.run-port { display: inline-flex; align-items: center; gap: 4px; flex: none; padding: 2px 8px; border-radius: 999px; background: var(--accent-soft); color: var(--text); font-family: var(--font-mono); font-size: 11.5px; cursor: pointer; }
+.run-port:hover { background: color-mix(in srgb, var(--accent) 28%, transparent); }
+.run-body { flex: 1; min-height: 0; display: flex; }
+.run-body > .pane { flex: 1; }
+.run-off { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; color: var(--muted); font-size: 13px; }
+.run-off p { margin: 0; }
+.run-empty { grid-column: 1 / -1; display: flex; flex-direction: column; align-items: center; text-align: center; gap: 10px; padding: 72px 24px; color: var(--muted); }
+.run-empty h3 { margin: 6px 0 0; color: var(--text); font-size: 15px; }
+.run-empty p { margin: 0; max-width: 460px; font-size: 13px; line-height: 1.55; }
+.run-empty-actions { display: flex; gap: 8px; margin-top: 8px; }
+.run-bar .btn.on { border-color: var(--accent); }
+.run-group small { font-size: 11px; color: var(--muted); }
+.run-picker { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 10px 12px; border-bottom: 1px solid var(--border); background: var(--surface); }
+.run-picker-label { font-size: 12px; font-weight: 550; color: var(--text-2); margin-right: 4px; }
+.run-picker .proj-pill svg { color: var(--muted); }
+.run-title small { font-size: 11.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-family: var(--font-mono); }
+.run-cmd { flex: none; padding: 1px 7px; border-radius: 999px; background: color-mix(in srgb, var(--s-done) 16%, transparent); color: var(--s-done); font-family: var(--font-mono); font-size: 11px; }
+.run-dot.idle { background: var(--text-2); }
