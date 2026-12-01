@@ -425,7 +425,7 @@ export async function openAccounts() {
       <button class="icon" data-act="close" title="Fechar (Esc)">${icon("x", 16)}</button></span></div>
     <p class="hint">“Usar” troca a conta global: vale para todo <code>claude</code> novo, dentro e fora do Coliseu.
       Em “Projetos”, associe uma conta a grupos: os terminais novos deles usam essa conta.
-      Contas com pasta própria (como <code>~/.claude-jfbr</code>) só valem associadas.</p>
+      Contas com pasta própria (como <code>~/.claude-trabalho</code>) só valem associadas.</p>
     <h4 class="sec">Claude</h4>
     <div id="acc-list"></div>
     <div id="acc-add"><button class="btn ghost" data-act="add">${icon("plus", 15)} Adicionar conta</button></div>

@@ -87,7 +87,8 @@ async function poll() {
     if (before?.running && !now) {
       const long = Date.now() - (since.get(p.id) ?? Date.now()) >= 15_000;
       since.delete(p.id);
-      if (!interrupted.delete(p.id) && long) api.notify(`${p.name}: ${before.command} terminou`, shortPath(p.cwd), undefined, true);
+      // O título usa o nome da janela: o processo em primeiro plano costuma ser só "node" (pnpm/npm).
+      if (!interrupted.delete(p.id) && long) api.notify(`${p.name} terminou`, p.cmd || before.command, undefined, true);
     }
   }
   status = next;
@@ -152,6 +153,7 @@ function tileHead(p: Proc) {
     <div class="run-title" title="Dois cliques para renomear"><b>${esc(p.name)}</b><small>${esc(shortPath(p.cwd))}</small></div>${now}${port}
     <span class="spacer"></span>
     ${st?.running ? `<button class="icon" data-act="interrupt" title="Interromper (Ctrl+C)">${icon("stop", 13)}</button>` : ""}
+    ${st?.alive && !st.running && p.cmd.trim() ? `<button class="icon" data-act="reopen" title="Rodar de novo: ${esc(p.cmd)}">${icon("play", 13)}</button>` : ""}
     <button class="icon" data-act="max" title="${maximized === p.id ? "Restaurar" : "Maximizar"}">${icon(maximized === p.id ? "minimize" : "maximize", 13)}</button>
     <button class="icon" data-act="close" title="Fechar janela">${icon("x", 14)}</button>`;
 }

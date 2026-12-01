@@ -131,7 +131,15 @@ mod tests {
     #[test]
     fn cmdline_and_comm_of_child() {
         let mut c = spawn_sleep();
-        let argv = cmdline(c.id());
+        // Logo após o spawn o /proc ainda pode estar vazio (o exec não terminou): espera um pouco.
+        let mut argv = cmdline(c.id());
+        for _ in 0..50 {
+            if argv.last().map(String::as_str) == Some("30") {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+            argv = cmdline(c.id());
+        }
         assert_eq!(argv.last().map(String::as_str), Some("30"));
         assert!(argv[0].ends_with("sleep"), "{argv:?}");
         assert_eq!(comm(c.id()).as_deref(), Some("sleep"));
