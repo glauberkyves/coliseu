@@ -1,6 +1,6 @@
 import "./styles.css";
 import { api, type Account, type Config, type FileDrop, type Group, type TermStatus } from "./transport";
-import { Pane, setInputFilter, setLook } from "./pane";
+import { Pane, setClaudeCheck, setInputFilter, setLook } from "./pane";
 import { ChatView } from "./chat";
 import type { ChatState } from "./transport";
 import { claudeMark, icon, openaiMark, type IconName } from "./icons";
@@ -969,6 +969,8 @@ function toggleVoice() {
   renderTabs();
   panes.get(id)?.focus();
 }
+
+setClaudeCheck((id) => status[id]?.claude?.kind === "claude");
 
 function ensurePane(tid: string) {
   let p = panes.get(tid);
