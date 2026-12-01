@@ -1379,7 +1379,7 @@ function applyLook() {
   const size = MOBILE ? Math.min(ui.termFontSize, 13) : ui.termFontSize;
   setLook({
     theme: TERM_THEMES[ui.theme] ?? TERM_THEMES.preto,
-    fontFamily: fontCss(ui.termFont),
+    fontFamily: fontCss(ui.termFont, ui.termFontCustom),
     fontSize: size,
     lineHeight: ui.termLineHeight,
     cursorBlink: ui.termCursorBlink,

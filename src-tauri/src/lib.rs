@@ -629,8 +629,20 @@ fn chat_states() -> Vec<chat::ChatState> {
 #[tauri::command]
 fn settings_save(st: State<AppState>, settings: serde_json::Value) {
     let mut cfg = st.cfg.lock();
+    if term_shell(&cfg.settings) != term_shell(&settings) {
+        tmux::set_shell(&term_shell(&settings));
+    }
     cfg.settings = settings;
     persist(&cfg);
+}
+
+fn term_shell(settings: &serde_json::Value) -> String {
+    settings["ui"]["termShell"].as_str().unwrap_or_default().to_owned()
+}
+
+#[tauri::command]
+fn shells_list() -> Vec<String> {
+    tmux::shells()
 }
 
 #[tauri::command]
@@ -716,14 +728,15 @@ async fn terms_status() -> HashMap<String, TermStatus> {
 pub fn run() {
     platform::ensure_utf8_locale();
     platform::adopt_login_path();
-    tmux::init();
+    let cfg = config::load();
+    tmux::init(&term_shell(&cfg.settings));
     accounts::init();
     // Mantém ~/.claude/.credentials.json e o perfil ativo sincronizados.
     std::thread::spawn(|| loop {
         std::thread::sleep(std::time::Duration::from_secs(20));
         accounts::sync_mirror();
     });
-    let state = AppState { cfg: Arc::new(Mutex::new(config::load())), ..Default::default() };
+    let state = AppState { cfg: Arc::new(Mutex::new(cfg)), ..Default::default() };
     // Snapshots para restaurar após reboot (só grava terminais com atividade).
     let snap_cfg = state.cfg.clone();
     std::thread::spawn(move || loop {
@@ -786,6 +799,7 @@ pub fn run() {
             term_update,
             layout_save,
             settings_save,
+            shells_list,
             accounts_list,
             account_switch,
             account_alias,

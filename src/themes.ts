@@ -72,13 +72,21 @@ export const TERM_THEMES: Record<ThemeId, ITheme> = {
   },
 };
 
+const FALLBACK = '"DejaVu Sans Mono", Menlo, monospace';
+
 export const TERM_FONTS: { id: string; label: string; css: string }[] = [
-  { id: "ubuntu", label: "Ubuntu Mono", css: '"Ubuntu Mono", "DejaVu Sans Mono", monospace' },
-  { id: "jetbrains", label: "JetBrains Mono", css: '"JetBrains Mono", "DejaVu Sans Mono", monospace' },
-  { id: "dejavu", label: "DejaVu Sans Mono", css: '"DejaVu Sans Mono", monospace' },
+  { id: "ubuntu", label: "Ubuntu Mono", css: `"Ubuntu Mono", ${FALLBACK}` },
+  { id: "jetbrains", label: "JetBrains Mono", css: `"JetBrains Mono", ${FALLBACK}` },
+  { id: "dejavu", label: "DejaVu Sans Mono", css: FALLBACK },
+  { id: "menlo", label: "Menlo", css: `Menlo, ${FALLBACK}` },
+  { id: "sfmono", label: "SF Mono", css: `"SF Mono", ui-monospace, ${FALLBACK}` },
+  { id: "fira", label: "Fira Code", css: `"Fira Code", ${FALLBACK}` },
+  { id: "custom", label: "Personalizada…", css: FALLBACK },
 ];
 
-export function fontCss(id: string) {
+export function fontCss(id: string, custom = "") {
+  const name = custom.trim().replace(/["\\;{}]/g, "");
+  if (id === "custom" && name) return `"${name}", ${FALLBACK}`;
   return (TERM_FONTS.find((f) => f.id === id) ?? TERM_FONTS[0]).css;
 }
 

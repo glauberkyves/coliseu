@@ -275,6 +275,7 @@ export interface Transport {
   termUpdate(id: string, patch: { title?: string; groupId?: string }): Promise<Config>;
   layoutSave(layout: unknown): void;
   settingsSave(settings: unknown): void;
+  shellsList?(): Promise<string[]>;
   /** `push`: também manda para os celulares inscritos (Web Push). */
   notify(title: string, body: string, termId: string | undefined, sound: boolean, push?: boolean, desktop?: boolean): void;
   /** Web Push (docs/NOTIFY_SPEC.md). */
@@ -409,6 +410,7 @@ export const tauriTransport: Transport = {
   termUpdate: (id, patch) => invoke("term_update", { id, title: patch.title, groupId: patch.groupId }),
   layoutSave: (layout) => void invoke("layout_save", { layout }),
   settingsSave: (settings) => void invoke("settings_save", { settings }),
+  shellsList: () => invoke("shells_list"),
   notify: (title, body, termId, sound, push, desktop = true) => void invoke("notify", { title, body, termId, sound, push: !!push, desktop }),
   pushKey: () => invoke("push_key"),
   pushSubscribe: (endpoint, p256dh, auth, label) => invoke("push_subscribe", { endpoint, p256dh, auth, label }),

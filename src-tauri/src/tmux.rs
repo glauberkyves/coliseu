@@ -70,10 +70,39 @@ fn run(args: &[&str]) -> anyhow::Result<String> {
 }
 
 /// Escreve a config e, se o servidor já estiver rodando, recarrega.
-pub fn init() {
-    let _ = std::fs::write(conf_path(), CONF);
-    let conf = conf_path().to_string_lossy().into_owned();
-    let _ = run(&["source-file", &conf]);
+pub fn init(shell: &str) {
+    let mut conf = CONF.to_owned();
+    if let Some(s) = valid_shell(shell) {
+        conf.push_str(&format!("set -g default-shell \"{s}\"\n"));
+    }
+    let _ = std::fs::write(conf_path(), conf);
+    let path = conf_path().to_string_lossy().into_owned();
+    let _ = run(&["source-file", &path]);
+    set_shell(shell);
+}
+
+pub fn shells() -> Vec<String> {
+    let list = std::fs::read_to_string("/etc/shells").unwrap_or_default();
+    let mut v: Vec<String> = list
+        .lines()
+        .map(str::trim)
+        .filter(|l| l.starts_with('/') && std::path::Path::new(l).is_file())
+        .map(str::to_owned)
+        .collect();
+    v.dedup();
+    v
+}
+
+fn valid_shell(shell: &str) -> Option<&str> {
+    (!shell.is_empty() && shells().iter().any(|s| s == shell)).then_some(shell)
+}
+
+pub fn set_shell(shell: &str) {
+    let user = std::env::var("SHELL").unwrap_or_default();
+    let _ = match valid_shell(shell).or(valid_shell(&user)) {
+        Some(s) => run(&["set", "-g", "default-shell", s]),
+        None => run(&["set", "-gu", "default-shell"]),
+    };
 }
 
 pub fn session_name(term_id: &str) -> String {
