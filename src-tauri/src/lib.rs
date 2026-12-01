@@ -14,6 +14,7 @@ mod update;
 mod platform;
 mod procinfo;
 mod procs;
+mod docker;
 mod prs;
 mod pty;
 mod push;
@@ -191,6 +192,27 @@ fn proc_stop(id: String) {
 fn proc_suggest(st: State<AppState>, group_id: String) -> Res<Vec<procs::Suggestion>> {
     let g = st.cfg.lock().groups.iter().find(|g| g.id == group_id).cloned().ok_or("grupo não encontrado")?;
     Ok(procs::suggest(&g))
+}
+
+#[tauri::command]
+async fn docker_list(st: State<'_, AppState>) -> Result<docker::Docker, String> {
+    let groups = st.cfg.lock().groups.clone();
+    tauri::async_runtime::spawn_blocking(move || docker::list(&groups)).await.map_err(err)
+}
+
+#[tauri::command]
+async fn docker_act(ids: Vec<String>, verb: String) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || docker::act(&ids, &verb)).await.map_err(err)?
+}
+
+#[tauri::command]
+async fn docker_logs(id: String, project: Option<bool>, tail: Option<u32>) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || docker::logs(&id, project.unwrap_or(false), tail.unwrap_or(300))).await.map_err(err)?
+}
+
+#[tauri::command]
+fn docker_open() -> Res<()> {
+    docker::open_desktop()
 }
 
 #[tauri::command]
@@ -878,6 +900,10 @@ pub fn run() {
             proc_stop,
             proc_suggest,
             clipboard_image,
+            docker_list,
+            docker_act,
+            docker_logs,
+            docker_open,
             accounts_list,
             account_switch,
             account_alias,

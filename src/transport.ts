@@ -49,6 +49,26 @@ export interface ProcStatus {
   port?: number | null;
 }
 
+export interface DockerContainer {
+  id: string;
+  name: string;
+  image: string;
+  state: string;
+  status: string;
+  ports: number[];
+  project?: string | null;
+  service?: string | null;
+  workdir?: string | null;
+  groupId?: string | null;
+}
+
+export interface DockerState {
+  installed: boolean;
+  running: boolean;
+  error?: string | null;
+  containers: DockerContainer[];
+}
+
 export interface ProcSuggestion {
   name: string;
   cmd: string;
@@ -306,6 +326,10 @@ export interface Transport {
   procSuggest?(groupId: string): Promise<ProcSuggestion[]>;
   clipboardImage?(): Promise<string | null>;
   pickImages?(): Promise<string[]>;
+  dockerList?(): Promise<DockerState>;
+  dockerAct?(ids: string[], verb: "start" | "stop" | "restart" | "pause" | "unpause" | "rm"): Promise<void>;
+  dockerLogs?(id: string, tail?: number, project?: boolean): Promise<string>;
+  dockerOpen?(): Promise<void>;
   /** `push`: também manda para os celulares inscritos (Web Push). */
   notify(title: string, body: string, termId: string | undefined, sound: boolean, push?: boolean, desktop?: boolean): void;
   /** Web Push (docs/NOTIFY_SPEC.md). */
@@ -448,6 +472,10 @@ export const tauriTransport: Transport = {
   procStop: (id) => void invoke("proc_stop", { id }),
   procSuggest: (groupId) => invoke("proc_suggest", { groupId }),
   clipboardImage: () => invoke("clipboard_image"),
+  dockerList: () => invoke("docker_list"),
+  dockerAct: (ids, verb) => invoke("docker_act", { ids, verb }),
+  dockerLogs: (id, tail, project) => invoke("docker_logs", { id, tail, project }),
+  dockerOpen: () => invoke("docker_open"),
   pickImages: async () => {
     const r = await openDialog({
       multiple: true,

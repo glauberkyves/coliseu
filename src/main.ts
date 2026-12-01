@@ -3,7 +3,7 @@ import { api, type Account, type Config, type FileDrop, type Group, type TermSta
 import { Pane, setInputFilter, setLook } from "./pane";
 import { ChatView } from "./chat";
 import type { ChatState } from "./transport";
-import { claudeMark, icon, openaiMark, type IconName } from "./icons";
+import { claudeMark, dockerMark, icon, openaiMark, type IconName } from "./icons";
 import { applyTheme, fontCss, TERM_THEMES } from "./themes";
 import "@fontsource-variable/inter";
 import "@fontsource/jetbrains-mono/400.css";
@@ -23,7 +23,8 @@ import { homeTab } from "./mobile/home";
 import { createConvoBar } from "./mobile/convo";
 import { accountsTab, prsTab } from "./mobile/pages";
 import { filesOpen, initFiles, renderFiles, toggleFiles } from "./files";
-import { initRun, refitRun, renderRun, runningCount } from "./run";
+import { initRun, openRunWindow, refitRun, renderRun, runningCount } from "./run";
+import { dockerAvailable, dockerRunningCount, dockerShown, initDocker } from "./docker";
 import { initViewer, openFile } from "./viewer";
 
 // ---------- Estado ----------
@@ -415,6 +416,7 @@ function handleKey(e: KeyboardEvent): boolean {
       case "KeyP": { if (prsEnabled()) setView(view === "prs" ? "terms" : "prs"); return true; }
       case "KeyB": { if (!MOBILE) toggleFiles(); return true; }
       case "KeyL": { if (!MOBILE) setView(view === "run" ? "terms" : "run"); return true; }
+      case "KeyK": { if (!MOBILE && api.dockerList) setView(view === "docker" ? "terms" : "docker"); return true; }
     }
   }
   if (e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey && e.code === "KeyB" && !MOBILE) {
@@ -1373,9 +1375,9 @@ function toast(msg: string) {
 
 // ---------- Tela de PRs ----------
 
-let view: "terms" | "prs" | "file" | "run" = "terms";
+let view: "terms" | "prs" | "file" | "run" | "docker" = "terms";
 
-function setView(v: "terms" | "prs" | "file" | "run") {
+function setView(v: typeof view) {
   if (v === "prs" && !prsEnabled()) v = "terms";
   view = v;
   const prs = v === "prs";
@@ -1384,6 +1386,8 @@ function setView(v: "terms" | "prs" | "file" | "run") {
   $("#prs-view").hidden = !prs;
   $("#file-view").hidden = v !== "file";
   $("#run-view").hidden = v !== "run";
+  $("#docker-view").hidden = v !== "docker";
+  if (v === "docker") dockerShown();
   if (v === "run") {
     renderRun();
     refitRun();
@@ -1414,6 +1418,11 @@ function renderNav() {
   r.classList.toggle("on", view === "run");
   const n = runningCount();
   r.innerHTML = `${icon("terminal", 15)}<span>Janelas</span>${n ? `<b class="pill s-done" title="rodando algo">${n}</b>` : ""}`;
+  const d = $("#nav-docker");
+  d.hidden = MOBILE || !api.dockerList || !dockerAvailable();
+  d.classList.toggle("on", view === "docker");
+  const dn = dockerRunningCount();
+  d.innerHTML = `${dockerMark(15)}<span>Docker</span>${dn ? `<b class="pill s-done" title="containers rodando">${dn}</b>` : ""}`;
 }
 
 function notifyPr(title: string, body: string) {
@@ -1878,6 +1887,19 @@ async function boot() {
       toast,
       visible: () => view === "run",
       onChange: renderNav,
+    });
+    $("#nav-docker").addEventListener("click", () => setView(view === "docker" ? "terms" : "docker"));
+    initDocker({
+      cfg: () => cfg,
+      activeGroupId,
+      toast,
+      confirm: confirmDialog,
+      visible: () => view === "docker",
+      onChange: renderNav,
+      openWindow: (gid, cwd, cmd, name) => {
+        setView("run");
+        void openRunWindow(gid, cwd, cmd, name);
+      },
     });
     initViewer({ show: () => setView("file"), hide: () => setView("terms"), toast, confirm: confirmDialog });
   }

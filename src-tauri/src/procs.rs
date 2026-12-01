@@ -79,7 +79,7 @@ pub fn remove(id: &str) {
     tmux::kill_session(&tmux::session_name(id));
 }
 
-fn strip_ansi(s: &str) -> String {
+pub fn strip_ansi(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     let mut chars = s.chars().peekable();
     while let Some(c) = chars.next() {

@@ -255,6 +255,12 @@ async function openWindow(cwd: string, cmd = "", name?: string) {
   }, 150);
 }
 
+export async function openRunWindow(gid: string, cwd: string, cmd: string, name: string) {
+  groupId = gid;
+  maximized = null;
+  await openWindow(cwd, cmd, name);
+}
+
 async function rename(p: Proc) {
   if (!host) return;
   const r = await host.form("Renomear janela", [{ key: "name", label: "Nome", value: p.name }]);
