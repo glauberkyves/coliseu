@@ -114,12 +114,41 @@ fn state_get(st: State<AppState>) -> Config {
     cfg.clone()
 }
 
+/// Leva a nova conta do grupo aos terminais dele que não foram fixados em outra
+/// conta: os que seguem a global (`None`) e os que estavam na conta antiga do grupo.
+/// Devolve `(id, conta)` dos terminais alterados.
+fn retarget_group_terms(cfg: &mut Config, group_id: &str, old: Option<&str>, new: Option<&str>) -> Vec<(String, Option<String>)> {
+    if old == new {
+        return Vec::new();
+    }
+    let mut changed = Vec::new();
+    for t in cfg.terminals.iter_mut().filter(|t| t.group_id == group_id) {
+        let cur = t.account.as_deref();
+        if cur != new && (cur.is_none() || cur == old) {
+            t.account = new.map(str::to_owned);
+            changed.push((t.id.clone(), t.account.clone()));
+        }
+    }
+    changed
+}
+
 #[tauri::command]
 fn group_upsert(st: State<AppState>, group: Group) -> Config {
     let mut cfg = st.cfg.lock();
+    let old = cfg.groups.iter().find(|g| g.id == group.id).map(|g| g.account.clone());
+    let (gid, new) = (group.id.clone(), group.account.clone().filter(|a| !a.is_empty()));
     match cfg.groups.iter_mut().find(|g| g.id == group.id) {
         Some(g) => *g = group,
         None => cfg.groups.push(group),
+    }
+    // Só grupos já existentes: um grupo novo ainda não tem terminais.
+    if let Some(old) = old {
+        for (tid, account) in retarget_group_terms(&mut cfg, &gid, old.as_deref(), new.as_deref()) {
+            // O `claude` já aberto no terminal continua com a conta antiga até ser reiniciado.
+            if let Err(e) = accounts::set_term_account(&tid, account.as_deref()) {
+                eprintln!("[coliseu] conta do terminal {tid} não aplicada: {e}");
+            }
+        }
     }
     persist(&cfg);
     cfg.clone()
@@ -859,4 +888,68 @@ pub fn run() {
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn term(id: &str, group: &str, account: Option<&str>) -> Terminal {
+        Terminal {
+            id: id.into(),
+            group_id: group.into(),
+            title: id.into(),
+            cwd: "~/".into(),
+            account: account.map(str::to_owned),
+            created_at: 0,
+        }
+    }
+
+    fn cfg_with(terms: Vec<Terminal>) -> Config {
+        Config { terminals: terms, ..Default::default() }
+    }
+
+    fn account_of<'a>(cfg: &'a Config, id: &str) -> Option<&'a str> {
+        cfg.terminals.iter().find(|t| t.id == id).and_then(|t| t.account.as_deref())
+    }
+
+    #[test]
+    fn group_account_reaches_terms_following_global() {
+        let mut cfg = cfg_with(vec![term("a", "g", None), term("b", "g", None), term("x", "outro", None)]);
+        let changed = retarget_group_terms(&mut cfg, "g", None, Some("unimed"));
+        assert_eq!(changed, vec![("a".to_owned(), Some("unimed".to_owned())), ("b".to_owned(), Some("unimed".to_owned()))]);
+        assert_eq!(account_of(&cfg, "a"), Some("unimed"));
+        assert_eq!(account_of(&cfg, "x"), None, "terminal de outro grupo não muda");
+    }
+
+    #[test]
+    fn group_account_replaces_previous_group_default() {
+        let mut cfg = cfg_with(vec![term("a", "g", Some("r2"))]);
+        let changed = retarget_group_terms(&mut cfg, "g", Some("r2"), Some("unimed"));
+        assert_eq!(changed.len(), 1);
+        assert_eq!(account_of(&cfg, "a"), Some("unimed"));
+    }
+
+    #[test]
+    fn terms_pinned_to_another_account_are_kept() {
+        let mut cfg = cfg_with(vec![term("a", "g", Some("pessoal"))]);
+        let changed = retarget_group_terms(&mut cfg, "g", Some("r2"), Some("unimed"));
+        assert!(changed.is_empty());
+        assert_eq!(account_of(&cfg, "a"), Some("pessoal"));
+    }
+
+    #[test]
+    fn clearing_group_account_returns_terms_to_global() {
+        let mut cfg = cfg_with(vec![term("a", "g", Some("unimed")), term("b", "g", None)]);
+        let changed = retarget_group_terms(&mut cfg, "g", Some("unimed"), None);
+        assert_eq!(changed, vec![("a".to_owned(), None)]);
+        assert_eq!(account_of(&cfg, "a"), None);
+    }
+
+    #[test]
+    fn unchanged_group_account_touches_nothing() {
+        let mut cfg = cfg_with(vec![term("a", "g", None)]);
+        assert!(retarget_group_terms(&mut cfg, "g", Some("unimed"), Some("unimed")).is_empty());
+        assert_eq!(account_of(&cfg, "a"), None);
+    }
 }
