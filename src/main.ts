@@ -384,6 +384,10 @@ function handleKey(e: KeyboardEvent): boolean {
       case "KeyB": { if (!MOBILE) toggleFiles(); return true; }
     }
   }
+  if (e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey && e.code === "KeyB" && !MOBILE) {
+    toggleFiles();
+    return true;
+  }
   // Cmd+T (macOS): nova aba na pasta do terminal ativo, como no Terminal/iTerm.
   if (e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey && e.code === "KeyT") {
     void newTerminal();
@@ -757,7 +761,8 @@ function renderTabs() {
       <button class="icon ${chatStates.has(activePaneId() ?? "") ? "on" : ""}" data-act="chat" title="Chat ⇄ Terminal">${icon("message", 15)}</button>
       <button class="icon" data-act="search" title="Buscar no terminal (Ctrl+Shift+F)">${icon("search", 15)}</button>
       <button class="icon" data-act="split-row" title="Dividir lado a lado (Ctrl+Shift+D)">${icon("splitRight", 15)}</button>
-      <button class="icon" data-act="split-col" title="Dividir em cima/baixo (Ctrl+Shift+E)">${icon("splitDown", 15)}</button>` : "");
+      <button class="icon" data-act="split-col" title="Dividir em cima/baixo (Ctrl+Shift+E)">${icon("splitDown", 15)}</button>
+      ${MOBILE ? "" : `<button class="icon ${filesOpen() ? "on" : ""}" data-act="files" title="Arquivos (${IS_MAC ? "⌘B" : "Ctrl+Shift+B"})">${icon("folder", 15)}</button>`}` : "");
 }
 
 $("#tabbar").addEventListener("click", async (e) => {
@@ -769,6 +774,10 @@ $("#tabbar").addEventListener("click", async (e) => {
   if (act === "split-row") return void newTerminal(activeGroupId(), "row");
   if (act === "split-col") return void newTerminal(activeGroupId(), "col");
   if (act === "chat") return void toggleChat();
+  if (act === "files") {
+    toggleFiles();
+    return focusActive();
+  }
   if (act === "voice") return toggleVoice();
   if (act === "gravar") return void toggleGravacao();
   if (act === "search") {
@@ -1391,6 +1400,7 @@ function applyLook() {
 // ---------- Celular (acesso remoto pelo navegador) ----------
 
 const MOBILE = !api.native && (matchMedia("(pointer: coarse)").matches || innerWidth < 820);
+const IS_MAC = navigator.userAgent.includes("Mac");
 
 function toggleDrawer(open = !document.body.classList.contains("drawer-open")) {
   document.body.classList.toggle("drawer-open", open);
@@ -1808,6 +1818,7 @@ async function boot() {
       toast,
       onResize: () => {
         renderNav();
+        renderTabs();
         requestAnimationFrame(() => panes.forEach((p) => p.fitNow()));
       },
     });
