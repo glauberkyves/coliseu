@@ -1,8 +1,8 @@
 // Contas do Claude: rodapé com uso da conta ativa + janela de contas.
 import { api, type Account, type CodexAccount, type GrokAccount, type Group, type Usage, type UsageWindow } from "./transport";
-import { settings } from "./settings";
 import { claudeMark, grokMark, icon, openaiMark } from "./icons";
 import { esc } from "./labels";
+import { ligado, type Recurso } from "./recursos";
 
 export let accounts: Account[] = [];
 export let activeId: string | null = null;
@@ -53,6 +53,7 @@ export const setUsageListener = (fn: () => void) => (onData = fn);
 let codex: CodexAccount | null = null;
 
 async function refreshCodex(force = false) {
+  if (!ligado("codex")) return;
   try {
     codex = await api.codexAccount(force);
   } catch {
@@ -91,7 +92,7 @@ export const setCommandOpener = (fn: typeof openCommand) => (openCommand = fn);
 const grokName = (g: GrokAccount) => (g.email ? g.email.split("@")[0] : g.id === "default" ? "Grok" : `Grok ${g.id.slice(0, 4)}`);
 
 async function refreshGrok(force = false) {
-  if (!api.grokAccounts) return;
+  if (!api.grokAccounts || !ligado("grok")) return;
   try {
     grok = await api.grokAccounts(force);
   } catch {
@@ -139,10 +140,6 @@ async function grokLogin(home?: string) {
 
 export async function initAccounts(changed: () => void) {
   onChange = changed;
-  void refreshCodex();
-  setInterval(() => void refreshCodex(), 3 * 60_000); // backend faz cache e respeita 429
-  void refreshGrok();
-  setInterval(() => void refreshGrok(), 3 * 60_000);
   await reloadAccounts();
   void refreshUsage(true);
   // O backend faz cache (no máx. 1 consulta a cada 3 min por conta e respeita 429).
@@ -277,14 +274,14 @@ function renderFooter() {
     })
     .join("");
   const gk = grok
-    .filter((g) => g.loggedIn)
+    .filter((g) => g.loggedIn && ligado("grok"))
     .map(
       (g) => `<div class="foot-acc codex">${footHead("grok", grokName(g), g.plan, false, peak(g.usage))}
         ${footCollapsed ? "" : grokBlock(g, false)}</div>`,
     )
     .join("");
   const cx =
-    codex?.loggedIn && settings.ui.showCodex
+    codex?.loggedIn && ligado("codex")
       ? `<div class="foot-acc codex">${footHead("codex", "Codex", codex.plan, false, peak(codex.fiveHour, codex.weekly))}
           ${footCollapsed ? "" : codexBlock(false)}</div>`
       : "";
@@ -429,9 +426,8 @@ export async function openAccounts() {
     <h4 class="sec">Claude</h4>
     <div id="acc-list"></div>
     <div id="acc-add"><button class="btn ghost" data-act="add">${icon("plus", 15)} Adicionar conta</button></div>
-    <h4 class="sec">Codex</h4>
-    <div id="codex-acc"></div>
-    ${api.grokAccounts ? `<h4 class="sec">Grok</h4><div id="grok-acc"></div>` : ""}
+    ${ligado("codex") ? `<h4 class="sec">Codex</h4><div id="codex-acc"></div>` : ""}
+    ${api.grokAccounts && ligado("grok") ? `<h4 class="sec">Grok</h4><div id="grok-acc"></div>` : ""}
   </div></div>`;
   const m = root.querySelector<HTMLElement>(".modal")!;
   const close = () => {
@@ -544,3 +540,46 @@ export async function openAccounts() {
   m.focus();
   void reloadAccounts().then(() => refreshUsage(true));
 }
+
+// ---------- Recursos "Codex" e "Grok" (docs/RECURSOS_SPEC.md) ----------
+
+let codexTimer = 0;
+let grokTimer = 0;
+
+export const recursoCodex: Recurso = {
+  id: "codex",
+  nome: "Codex",
+  descricao: "Plano e uso (5h e semanal) do Codex no rodapé e na janela de contas.",
+  icone: "code",
+  disponivel: () => true,
+  ligar() {
+    void refreshCodex();
+    clearInterval(codexTimer);
+    codexTimer = window.setInterval(() => void refreshCodex(), 3 * 60_000); // backend faz cache e respeita 429
+  },
+  desligar() {
+    clearInterval(codexTimer);
+    codex = null;
+    renderFooter();
+    return true;
+  },
+};
+
+export const recursoGrok: Recurso = {
+  id: "grok",
+  nome: "Grok",
+  descricao: "Contas do Grok Build (xAI) com o uso no rodapé e na janela de contas.",
+  icone: "sparkles",
+  disponivel: () => !!api.grokAccounts,
+  ligar() {
+    void refreshGrok();
+    clearInterval(grokTimer);
+    grokTimer = window.setInterval(() => void refreshGrok(), 3 * 60_000);
+  },
+  desligar() {
+    clearInterval(grokTimer);
+    grok = [];
+    renderFooter();
+    return true;
+  },
+};

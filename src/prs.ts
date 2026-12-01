@@ -3,6 +3,7 @@ import { api, type PrState, type PullRequest } from "./transport";
 import { settings } from "./settings";
 import { icon } from "./icons";
 import { esc } from "./labels";
+import { ligado, type Host, type Recurso } from "./recursos";
 
 let state: PrState = { generatedAt: 0, prs: [], errors: [], refreshing: false };
 let onChange: () => void = () => {};
@@ -12,7 +13,7 @@ let shouldNotify: (title: string, body: string) => void = () => {};
 /** Contador "aguardando você" para a sidebar. */
 export const waitingCount = () => state.prs.filter((p) => p.action === "waiting_me").length;
 export const totalCount = () => state.prs.length;
-export const prsEnabled = () => settings.prs.enabled;
+export const prsEnabled = () => ligado("prs");
 /** Estado atual (só leitura; para o app no celular). */
 export const prState = (): Readonly<PrState> => state;
 
@@ -25,12 +26,47 @@ const config = () => ({
 export function initPrs(changed: () => void, notify: (title: string, body: string) => void) {
   onChange = changed;
   shouldNotify = notify;
-  void poll(false);
-  setInterval(() => void poll(false), 60_000); // o backend decide quando buscar de novo
 }
 
+let timer = 0;
+let rhost: Host | undefined;
+const alternar = () => rhost?.setView(rhost.view() === "prs" ? "terms" : "prs");
+
+/** Recurso "Pull requests" (docs/RECURSOS_SPEC.md). */
+export const recursoPrs: Recurso = {
+  id: "prs",
+  nome: "Pull requests",
+  descricao: "Suas PRs abertas no GitHub, com o que está esperando você e avisos de mudança.",
+  icone: "pr",
+  disponivel: () => true,
+  nav: {
+    rotulo: "Pull requests",
+    icone: "pr",
+    titulo: "Pull requests (Ctrl+Shift+P)",
+    extra: () => {
+      const w = waitingCount();
+      return `${w ? `<b class="pill s-waiting" title="aguardando você">${w}</b>` : ""}<span class="num">${totalCount() || ""}</span>`;
+    },
+    ativo: () => rhost?.view() === "prs",
+    abrir: alternar,
+  },
+  atalhos: { KeyP: alternar },
+  tela: { id: "prs", abrir: () => render() },
+  ligar(h) {
+    rhost = h;
+    void poll(false);
+    clearInterval(timer);
+    timer = window.setInterval(() => void poll(false), 60_000); // o backend decide quando buscar de novo
+  },
+  desligar() {
+    clearInterval(timer);
+    clearTimeout(pollTimer);
+    return true;
+  },
+};
+
 async function poll(force: boolean) {
-  if (!settings.prs.enabled) return;
+  if (!ligado("prs")) return;
   clearTimeout(pollTimer);
   try {
     const next = await api.prsGet(config(), force);
@@ -167,7 +203,7 @@ export function render() {
   const rest = prs.filter((p) => p.action === "none");
 
   let body: string;
-  if (!settings.prs.enabled) body = `<div class="pr-empty">Acompanhamento de PRs desligado em Configurações → Pull requests.</div>`;
+  if (!ligado("prs")) body = `<div class="pr-empty">Pull requests desligadas em Configurações → Recursos.</div>`;
   else if (!prs.length) body = `<div class="pr-empty">${state.refreshing ? `${icon("loader", 18, "spin")} buscando suas PRs…` : "Nenhuma PR aberta sua."}</div>`;
   else
     body =

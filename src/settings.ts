@@ -6,6 +6,7 @@ import qrcode from "qrcode-generator";
 import type { RemoteStatus } from "./transport";
 import { esc } from "./labels";
 import { checkForUpdate, versionLine } from "./update";
+import { definir, ligado, recursos, type RecursoId } from "./recursos";
 
 export interface NotifySettings {
   waiting: boolean;
@@ -22,8 +23,6 @@ export interface NotifySettings {
 }
 
 export interface UiSettings {
-  /** Bloco de uso do Codex no rodapé da sidebar. */
-  showCodex: boolean;
   theme: ThemeId;
   termFont: string;
   termFontCustom: string;
@@ -48,7 +47,6 @@ export interface PrEvents {
 }
 
 export interface PrSettings {
-  enabled: boolean;
   orgs: string[];
   logins: string[];
   intervalMin: number;
@@ -65,6 +63,8 @@ export interface Settings {
   prs: PrSettings;
   /** Primeiros passos já vistos (docs/ONBOARDING_SPEC.md). */
   onboarding: { done: boolean };
+  /** Recursos opcionais ligados/desligados (docs/RECURSOS_SPEC.md). Sem valor: ligado. */
+  recursos: Partial<Record<RecursoId, boolean>>;
 }
 
 export const DEFAULTS: Settings = {
@@ -81,7 +81,6 @@ export const DEFAULTS: Settings = {
     mutedGroups: [],
   },
   ui: {
-    showCodex: true,
     theme: "preto",
     termFont: navigator.userAgent.includes("Mac") ? "menlo" : "ubuntu",
     termFontCustom: "",
@@ -92,8 +91,8 @@ export const DEFAULTS: Settings = {
     termThicken: false,
   },
   onboarding: { done: false },
+  recursos: {},
   prs: {
-    enabled: true,
     // Vazios: a conta logada no `gh`, em todas as organizações.
     orgs: [],
     logins: [],
@@ -116,8 +115,13 @@ export const DEFAULTS: Settings = {
 export let settings: Settings = structuredClone(DEFAULTS);
 
 export function loadSettings(raw: unknown) {
-  const r = (raw ?? {}) as Partial<Settings>;
+  const r = (raw ?? {}) as Partial<Settings> & { prs?: { enabled?: boolean }; ui?: { showCodex?: boolean } };
+  const recursos: Settings["recursos"] = { ...(r.recursos ?? {}) };
+  // Antes dos recursos: "Acompanhar minhas PRs" e "Mostrar o Codex no rodapé".
+  if (recursos.prs === undefined && r.prs?.enabled === false) recursos.prs = false;
+  if (recursos.codex === undefined && r.ui?.showCodex === false) recursos.codex = false;
   settings = {
+    recursos,
     notify: { ...DEFAULTS.notify, ...(r.notify ?? {}) },
     ui: { ...DEFAULTS.ui, ...(r.ui ?? {}) },
     onboarding: { ...DEFAULTS.onboarding, ...(r.onboarding ?? {}) },
@@ -125,9 +129,10 @@ export function loadSettings(raw: unknown) {
   };
 }
 
-function save() {
+export function saveSettings() {
   api.settingsSave(settings);
 }
+const save = saveSettings;
 
 type BoolKey = { [K in keyof NotifySettings]: NotifySettings[K] extends boolean ? K : never }[keyof NotifySettings];
 
@@ -157,7 +162,7 @@ const toggle = (key: string, label: string, desc: string, on: boolean) => `
     <span class="sw"></span>
   </label>`;
 
-type Tab = "look" | "notify" | "sidebar" | "prs" | "browser" | "remote";
+type Tab = "look" | "notify" | "recursos" | "prs" | "browser" | "remote";
 let lastTab: Tab = "look";
 
 export function openSettings(groups: Group[], onClose: () => void, onChange: () => void = () => {}) {
@@ -240,16 +245,23 @@ export function openSettings(groups: Group[], onClose: () => void, onChange: () 
         <div id="push-devices" class="push-devices"><small>Carregando aparelhos…</small></div>
       </div>
       <button class="btn" data-act="test">${icon("bell", 14)} Testar notificação</button>`,
-    sidebar: `
-      <h3>Sidebar</h3>
+    recursos: `
+      <h3>Recursos</h3>
+      <p class="hint" style="margin:0 0 8px">Ligue só o que você usa. Desligado, o recurso some da tela, solta o atalho e para de consultar em segundo plano.</p>
       <div class="group-box">
-        ${toggle("ui:showCodex", "Mostrar o Codex no rodapé", "Plano e uso (5h / semanal) do Codex abaixo da conta do Claude.", ui.showCodex)}
+        ${recursos()
+          .map((r) => `<label class="row toggle rec-row">
+            <span class="rec-ic">${icon(r.icone, 16)}</span>
+            <span class="tl"><b>${esc(r.nome)}</b><small>${esc(r.descricao)}</small></span>
+            <input type="checkbox" data-recurso="${r.id}" ${ligado(r.id) ? "checked" : ""} />
+            <span class="sw"></span>
+          </label>`)
+          .join("")}
       </div>
       <p class="hint">Dica: arraste a borda direita da sidebar para mudar a largura; duplo clique volta ao padrão.</p>`,
     prs: `
       <h3>Pull requests</h3>
       <div class="group-box">
-        ${toggle("prs:enabled", "Acompanhar minhas PRs", "Mostra a tela de PRs (Ctrl+Shift+P) e o contador na sidebar.", settings.prs.enabled)}
       </div>
       <div class="field">
         <div class="label">Notificações</div>
@@ -281,23 +293,23 @@ export function openSettings(groups: Group[], onClose: () => void, onChange: () 
       <div id="remote-box"><div class="hint">carregando…</div></div>`,
   });
 
-  const NAV: [Tab, string, Parameters<typeof icon>[0]][] = [
+  // As abas de um recurso somem com ele desligado (liga de novo na aba Recursos).
+  const nav = (): [Tab, string, Parameters<typeof icon>[0]][] => [
     ["look", "Aparência", "palette"],
+    ["recursos", "Recursos", "blocks"],
     ["notify", "Notificações", "bell"],
-    ["sidebar", "Sidebar", "panel"],
-    ["prs", "Pull requests", "pr"],
-    ...(api.native
-      ? ([
-          ["browser", "Navegador", "globe"],
-          ["remote", "Acesso remoto", "phone"],
-        ] as [Tab, string, Parameters<typeof icon>[0]][])
-      : []),
+    ...(ligado("prs") ? ([["prs", "Pull requests", "pr"]] as [Tab, string, Parameters<typeof icon>[0]][]) : []),
+    ...(api.native && ligado("navegador") ? ([["browser", "Navegador", "globe"]] as [Tab, string, Parameters<typeof icon>[0]][]) : []),
+    ...(api.native ? ([["remote", "Acesso remoto", "phone"]] as [Tab, string, Parameters<typeof icon>[0]][]) : []),
   ];
+  if (!nav().some(([id]) => id === lastTab)) lastTab = "look";
+  const navHtml = () =>
+    nav().map(([id, label, ic]) => `<button data-tab="${id}" class="${lastTab === id ? "on" : ""}">${icon(ic, 15)}<span>${label}</span></button>`).join("");
 
   root.innerHTML = `<div class="backdrop"><div class="modal settings" tabindex="-1">
     <nav class="snav">
       <div class="snav-title">Configurações</div>
-      ${NAV.map(([id, label, ic]) => `<button data-tab="${id}" class="${lastTab === id ? "on" : ""}">${icon(ic, 15)}<span>${label}</span></button>`).join("")}
+      <div class="snav-tabs">${navHtml()}</div>
     </nav>
     <div class="spage">
       <button class="icon-btn close" data-act="close" title="Fechar (Esc)">${icon("x", 16)}</button>
@@ -316,6 +328,15 @@ export function openSettings(groups: Group[], onClose: () => void, onChange: () 
   // Salva e aplica a cada mudança.
   m.addEventListener("change", (e) => {
     const el = e.target as HTMLInputElement;
+    // Recurso: liga/desliga (salva sozinho; pode ser cancelado num diálogo).
+    if (el.dataset.recurso) {
+      void definir(el.dataset.recurso as RecursoId, el.checked).then((ok) => {
+        if (!ok) el.checked = !el.checked;
+        m.querySelector(".snav-tabs")!.innerHTML = navHtml();
+        onChange();
+      });
+      return;
+    }
     const key = el.dataset.key;
     if (el.dataset.group) {
       const id = el.dataset.group;
@@ -339,8 +360,8 @@ export function openSettings(groups: Group[], onClose: () => void, onChange: () 
       else settings.prs.logins = list;
     } else if (key === "prs:intervalMin") {
       settings.prs.intervalMin = Math.min(120, Math.max(1, Number(el.value) || DEFAULTS.prs.intervalMin));
-    } else if (key === "prs:enabled" || key === "prs:notify" || key === "prs:notifyFocused") {
-      settings.prs[key.slice(4) as "enabled" | "notify" | "notifyFocused"] = el.checked;
+    } else if (key === "prs:notify" || key === "prs:notifyFocused") {
+      settings.prs[key.slice(4) as "notify" | "notifyFocused"] = el.checked;
       m.querySelectorAll("#pr-events, #pr-events-2").forEach((b) => b.classList.toggle("off", !settings.prs.notify));
     } else if (key?.startsWith("prev:")) {
       settings.prs.events[key.slice(5) as keyof PrEvents] = el.checked;

@@ -2,6 +2,7 @@ import { Pane } from "./pane";
 import { icon } from "./icons";
 import { esc } from "./labels";
 import { api, type Config, type Group, type Proc, type ProcStatus, type ProcSuggestion } from "./transport";
+import type { Host, Recurso } from "./recursos";
 
 type Field = { key: string; label: string; value: string; type?: string };
 
@@ -72,14 +73,75 @@ export function initRun(h: RunHost) {
       setTimeout(() => p.el.isConnected && void p.attach(), 300);
     }
   });
-  void poll();
-  setInterval(() => void poll(), 2000);
 }
 
+let pollTimer = 0;
+let ligadas = false;
+let rhost: Host | undefined;
+const alternar = () => rhost?.setView(rhost.view() === "run" ? "terms" : "run");
+
+/** Recurso "Janelas" (docs/RECURSOS_SPEC.md). */
+export const recursoJanelas: Recurso = {
+  id: "janelas",
+  nome: "Janelas",
+  descricao: "Terminais por projeto para deixar dev server, docker e migrations rodando.",
+  icone: "terminal",
+  disponivel: () => !!api.native && !!api.procsStatus,
+  nav: {
+    rotulo: "Janelas",
+    icone: "terminal",
+    titulo: "Janelas do projeto (Ctrl+Shift+L)",
+    extra: () => {
+      const n = runningCount();
+      return n ? `<b class="pill s-done" title="rodando algo">${n}</b>` : "";
+    },
+    ativo: () => rhost?.view() === "run",
+    abrir: alternar,
+  },
+  atalhos: { KeyL: alternar },
+  tela: {
+    id: "run",
+    abrir: () => {
+      renderRun();
+      refitRun();
+    },
+  },
+  ligar(h) {
+    rhost = h;
+    ligadas = true;
+    void poll();
+    clearInterval(pollTimer);
+    pollTimer = window.setInterval(() => void poll(), 2000);
+  },
+  async desligar(h) {
+    const vivos = procs().filter((p) => status[p.id]?.running);
+    if (vivos.length) {
+      const nomes = vivos.map((p) => esc(p.name)).join(", ");
+      const uma = vivos.length === 1;
+      const r = await h.escolher(
+        uma
+          ? `A janela ${nomes} está rodando. Ela continua em segundo plano e volta quando você ligar as Janelas de novo.`
+          : `${vivos.length} janelas estão rodando (${nomes}). Elas continuam em segundo plano e voltam quando você ligar as Janelas de novo.`,
+        ["Desligar", "Parar e desligar", "Cancelar"],
+      );
+      if (r < 0 || r === 2) return false;
+      if (r === 1) vivos.forEach((p) => api.procStop!(p.id));
+    }
+    ligadas = false;
+    clearInterval(pollTimer);
+    // Solta os terminais das janelas (as sessões tmux continuam vivas).
+    for (const id of [...panes.keys()]) disposePane(id);
+    tiles.clear();
+    if (root) root.innerHTML = "";
+    status = {};
+    return true;
+  },
+};
+
 async function poll() {
-  if (!api.procsStatus || !host) return;
+  if (!api.procsStatus || !host || !ligadas) return;
   const next = await api.procsStatus().catch(() => null);
-  if (!next) return;
+  if (!next || !ligadas) return;
   for (const p of procs()) {
     const before = status[p.id];
     const now = next[p.id]?.running;

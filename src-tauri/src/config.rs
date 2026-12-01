@@ -103,6 +103,11 @@ fn config_path() -> PathBuf {
     config_dir().join("config.json")
 }
 
+/// Recurso opcional ligado? (`settings.recursos.<id>`; sem valor: ligado). Ver docs/RECURSOS_SPEC.md.
+pub fn recurso(settings: &serde_json::Value, id: &str) -> bool {
+    settings["recursos"][id].as_bool().unwrap_or(true)
+}
+
 /// Expande `~` e cai para o HOME se o diretório não existir.
 pub fn resolve_cwd(cwd: &str) -> String {
     let p = if let Some(rest) = cwd.strip_prefix("~") {
@@ -154,4 +159,23 @@ pub fn save(cfg: &Config) -> anyhow::Result<()> {
     fs::write(&tmp, serde_json::to_vec_pretty(cfg)?)?;
     fs::rename(tmp, path)?;
     Ok(())
+}
+
+#[cfg(test)]
+mod recursos_tests {
+    use super::recurso;
+    use serde_json::json;
+
+    #[test]
+    fn recurso_sem_valor_fica_ligado() {
+        assert!(recurso(&json!(null), "gravar"));
+        assert!(recurso(&json!({}), "gravar"));
+        assert!(recurso(&json!({ "recursos": { "prs": false } }), "gravar"));
+    }
+
+    #[test]
+    fn recurso_desligado() {
+        assert!(!recurso(&json!({ "recursos": { "gravar": false } }), "gravar"));
+        assert!(recurso(&json!({ "recursos": { "gravar": true } }), "gravar"));
+    }
 }

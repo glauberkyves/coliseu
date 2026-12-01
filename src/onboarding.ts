@@ -4,6 +4,7 @@ import "./onboarding.css";
 import qrcode from "qrcode-generator";
 import { api, type Account, type Group, type NavegadorCheck, type SetupCheck } from "./transport";
 import { settings } from "./settings";
+import { definir, ligado } from "./recursos";
 import { Pane } from "./pane";
 import { esc } from "./labels";
 
@@ -354,9 +355,8 @@ function github(el: HTMLElement) {
     const box = h(`<div class="ob-checks"><div class="ob-check"><span class="ic">✅</span><div><b></b><small>pela conta do GitHub CLI</small></div><span class="ob-chip ok">ok</span></div></div>`);
     $("b", box).textContent = `Conectado como @${check.ghUser}`;
     el.append(box);
-    el.append(toggles(toggleRow("Mostrar pull requests", "Painel com Ctrl+Shift+P e contador na lateral.", settings.prs.enabled, (v) => {
-      settings.prs.enabled = v;
-      saveSettings();
+    el.append(toggles(toggleRow("Mostrar pull requests", "Painel com Ctrl+Shift+P e contador na lateral.", ligado("prs"), (v) => {
+      void definir("prs", v);
     })));
   }
 }
@@ -674,7 +674,7 @@ async function done(el: HTMLElement) {
     </div>`));
 }
 
-const steps: Step[] = [
+const allSteps: Step[] = [
   { id: "inicio", render: welcome, next: "Começar" },
   { id: "ferramentas", render: tools },
   { id: "conta", render: account },
@@ -685,6 +685,9 @@ const steps: Step[] = [
   { id: "avisos", render: notify },
   { id: "pronto", render: done, next: "Abrir o primeiro terminal" },
 ];
+
+/** Passos desta vez: o do navegador só com o recurso ligado (docs/RECURSOS_SPEC.md). */
+let steps = allSteps;
 
 let painting = 0;
 /** Verificação periódica do passo atual (parada a cada troca de tela). */
@@ -727,6 +730,7 @@ function close() {
 export async function openOnboarding(h0: OnboardingHost) {
   if (root) return;
   host = h0;
+  steps = allSteps.filter((s) => s.id !== "navegador" || ligado("navegador"));
   at = 0;
   created = [];
   draft = { name: "", path: "~/", color: COLORS[0] };

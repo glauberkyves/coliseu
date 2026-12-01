@@ -52,6 +52,20 @@ fn now_ms() -> u64 {
 
 /// Muda a cada alteração de grupos/terminais/configurações (não de layout):
 /// desktop e celular comparam para saber quando recarregar.
+/// Para quem não recebe o AppHandle (ex.: settings_save, chamado também pelo acesso remoto).
+static APP: std::sync::OnceLock<AppHandle> = std::sync::OnceLock::new();
+
+/// Ctrl+Shift+G de qualquer programa grava/para as etapas: registrado só com o
+/// recurso "Gravar etapas" ligado; desligado, o atalho fica livre para outros programas.
+fn atalho_gravar(app: &AppHandle, on: bool) {
+    use tauri_plugin_global_shortcut::GlobalShortcutExt;
+    let gs = app.global_shortcut();
+    let r = if on { gs.register("ctrl+shift+g") } else { gs.unregister("ctrl+shift+g") };
+    if let Err(e) = r {
+        eprintln!("[coliseu] atalho Ctrl+Shift+G ({}): {e}", if on { "registrar" } else { "liberar" });
+    }
+}
+
 static CFG_VERSION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
 
 fn persist(cfg: &Config) {
@@ -747,6 +761,14 @@ fn settings_save(st: State<AppState>, settings: serde_json::Value) {
     if term_shell(&cfg.settings) != term_shell(&settings) {
         tmux::set_shell(&term_shell(&settings));
     }
+    // Recursos opcionais com efeito no backend (docs/RECURSOS_SPEC.md).
+    navegador::set_ligado(config::recurso(&settings, "navegador"));
+    let gravar = config::recurso(&settings, "gravar");
+    if config::recurso(&cfg.settings, "gravar") != gravar {
+        if let Some(app) = APP.get() {
+            atalho_gravar(app, gravar);
+        }
+    }
     cfg.settings = settings;
     persist(&cfg);
 }
@@ -828,7 +850,7 @@ async fn terms_status() -> HashMap<String, TermStatus> {
                 if let Some(ci) = c.as_mut().filter(|ci| ci.kind == "claude" && ci.context.is_none()) {
                     ci.context = crate::context::for_session(&ci.session_id);
                 }
-                if let Some(ci) = c.as_mut().filter(|ci| ci.kind == "claude") {
+                if let Some(ci) = c.as_mut().filter(|ci| ci.kind == "claude" && navegador::ligado()) {
                     ci.navegador = navegador::uso(&ci.session_id);
                 }
                 Some((id, TermStatus { command: p.command, path: p.path, title: p.title, claude: c }))
@@ -845,6 +867,7 @@ pub fn run() {
     platform::adopt_login_path();
     let cfg = config::load();
     tmux::init(&term_shell(&cfg.settings));
+    navegador::set_ligado(config::recurso(&cfg.settings, "navegador"));
     accounts::init();
     // Mantém ~/.claude/.credentials.json e o perfil ativo sincronizados.
     std::thread::spawn(|| loop {
@@ -874,7 +897,7 @@ pub fn run() {
             std::thread::spawn(gravacao::limpar);
             // Ctrl+Shift+G de qualquer programa: grava/para as etapas (a interface decide o terminal).
             {
-                use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
+                use tauri_plugin_global_shortcut::ShortcutState;
                 app.handle().plugin(
                     tauri_plugin_global_shortcut::Builder::new()
                         .with_handler(|app, _atalho, ev| {
@@ -884,8 +907,9 @@ pub fn run() {
                         })
                         .build(),
                 )?;
-                if let Err(e) = app.global_shortcut().register("ctrl+shift+g") {
-                    eprintln!("[coliseu] atalho Ctrl+Shift+G indisponível: {e}");
+                let _ = APP.set(app.handle().clone());
+                if config::recurso(&app.state::<AppState>().cfg.lock().settings, "gravar") {
+                    atalho_gravar(app.handle(), true);
                 }
             }
             // Acesso pelo celular, se estava ligado.

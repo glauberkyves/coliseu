@@ -13,7 +13,7 @@ import { loadSettings, openSettings, settings } from "./settings";
 import { openOnboarding, setupTerms, shouldOnboard } from "./onboarding";
 import { initUpdates } from "./update";
 import { accountById, accounts, initAccounts, rerenderFooter, setCommandOpener, setProjects, setUsageListener, shortName } from "./accounts";
-import { bindPrsView, initPrs, prsConfigChanged, prsEnabled, render as renderPrs, totalCount, waitingCount } from "./prs";
+import { bindPrsView, initPrs, prsConfigChanged, recursoPrs, render as renderPrs } from "./prs";
 import type { Terminal } from "./transport";
 import { contextLevel, esc, fmtTokens, SHELLS, WAITING_LABEL } from "./labels";
 import { addTab, currentScreen, goHome, initApp, openConvo, refresh as appRefresh, setConvoBar, type AppHost } from "./mobile/shell";
@@ -22,9 +22,12 @@ import { initInstall } from "./mobile/install";
 import { homeTab } from "./mobile/home";
 import { createConvoBar } from "./mobile/convo";
 import { accountsTab, prsTab } from "./mobile/pages";
-import { filesOpen, initFiles, renderFiles, toggleFiles } from "./files";
-import { initRun, refitRun, renderRun, runningCount } from "./run";
+import { initFiles, recursoArquivos, renderFiles } from "./files";
+import { initRun, recursoJanelas } from "./run";
 import { initViewer, openFile } from "./viewer";
+import { recursoCodex, recursoGrok } from "./accounts";
+import { initGravacao, recursoGravar } from "./gravacao-ui";
+import { ativo, ativos, atalhoDe, iniciarRecursos, ligado, MOBILE, registrar, type Host, type Recurso } from "./recursos";
 
 // ---------- Estado ----------
 
@@ -430,13 +433,12 @@ function handleKey(e: KeyboardEvent): boolean {
       case "KeyV": void paste(); return true;
       case "KeyR": { const id = activePaneId(); if (id) inlineRename(id); return true; }
       case "KeyF": { const id = activePaneId(); if (id) panes.get(id)?.openSearch(); return true; }
-      case "KeyP": { if (prsEnabled()) setView(view === "prs" ? "terms" : "prs"); return true; }
-      case "KeyB": { if (!MOBILE) toggleFiles(); return true; }
-      case "KeyL": { if (!MOBILE) setView(view === "run" ? "terms" : "run"); return true; }
     }
   }
-  if (e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey && e.code === "KeyB" && !MOBILE) {
-    toggleFiles();
+  // Atalhos dos recursos ligados (Ctrl+Shift+P, B, L; ⌘B).
+  const doRecurso = atalhoDe(e);
+  if (doRecurso) {
+    doRecurso();
     return true;
   }
   // Cmd+T (macOS): nova aba na pasta do terminal ativo, como no Terminal/iTerm.
@@ -687,7 +689,7 @@ const NAV_ACOES: [RegExp, string][] = [
 function navIcone(tid: string) {
   const ci = status[tid]?.claude;
   const nav = ci?.navegador;
-  if (!api.native || !ci || !nav || (ci.status !== "busy" && ci.status !== "waiting")) return "";
+  if (!api.native || !ligado("navegador") || !ci || !nav || (ci.status !== "busy" && ci.status !== "waiting")) return "";
   const acao = NAV_ACOES.find(([re]) => re.test(nav.acao))?.[1] ?? nav.acao;
   const via = nav.via === "devtools" ? "pelo Chrome DevTools" : "pela extensão Claude in Chrome";
   return `<span class="nav-on via-${nav.via}" title="Usando o navegador ${via}: ${esc(acao)}">${icon("globe", 12)}</span>`;
@@ -783,7 +785,9 @@ $("#groups").addEventListener("contextmenu", (e) => {
     ["Renomear", () => inlineRename(tid), "pencil"],
     ["Mover para grupo…", () => moveTerminal(tid), "swap"],
     ["Conta deste terminal…", () => chooseTermAccount(tid), "user"],
-    [chatStates.has(tid) ? "Voltar ao terminal" : "Abrir como chat", () => toggleChat(tid), chatStates.has(tid) ? "terminal" : "message"],
+    ...(chatStates.has(tid) || ativo("chat")
+      ? ([[chatStates.has(tid) ? "Voltar ao terminal" : "Abrir como chat", () => toggleChat(tid), chatStates.has(tid) ? "terminal" : "message"]] as [string, () => unknown, IconName][])
+      : []),
     ["Encerrar", () => closeTerminal(tid), "x"],
   ]);
 });
@@ -806,15 +810,23 @@ function renderTabs() {
       })
       .join("") +
     (gid ? `<button class="icon add" data-act="new-tab" title="Novo terminal (Ctrl+Shift+T)">${icon("plus", 15)}</button>
-      <span class="spacer"></span>
-      ${gravButton()}
-      ${api.pickImages && !MOBILE ? `<button class="icon" data-act="image" title="Adicionar imagem (ou cole com ${IS_MAC ? "⌘V" : "Ctrl+Shift+V"})">${icon("image", 15)}</button>` : ""}
-      ${micButton()}
-      <button class="icon ${chatStates.has(activePaneId() ?? "") ? "on" : ""}" data-act="chat" title="Chat ⇄ Terminal">${icon("message", 15)}</button>
-      <button class="icon" data-act="search" title="Buscar no terminal (Ctrl+Shift+F)">${icon("search", 15)}</button>
-      <button class="icon" data-act="split-row" title="Dividir lado a lado (Ctrl+Shift+D)">${icon("splitRight", 15)}</button>
-      <button class="icon" data-act="split-col" title="Dividir em cima/baixo (Ctrl+Shift+E)">${icon("splitDown", 15)}</button>
-      ${MOBILE ? "" : `<button class="icon ${filesOpen() ? "on" : ""}" data-act="files" title="Arquivos (${IS_MAC ? "⌘B" : "Ctrl+Shift+B"})">${icon("folder", 15)}</button>`}` : "");
+      <span class="spacer"></span>${toolbarButtons()}` : "");
+}
+
+/** Botões da barra de abas: os fixos e os dos recursos ligados, pela ordem. */
+function toolbarButtons() {
+  const fixos: [number, string][] = [
+    [20, api.pickImages && !MOBILE ? `<button class="icon" data-act="image" title="Adicionar imagem (ou cole com ${IS_MAC ? "⌘V" : "Ctrl+Shift+V"})">${icon("image", 15)}</button>` : ""],
+    [30, micButton()],
+    [50, `<button class="icon" data-act="search" title="Buscar no terminal (Ctrl+Shift+F)">${icon("search", 15)}</button>`],
+    [60, `<button class="icon" data-act="split-row" title="Dividir lado a lado (Ctrl+Shift+D)">${icon("splitRight", 15)}</button>`],
+    [70, `<button class="icon" data-act="split-col" title="Dividir em cima/baixo (Ctrl+Shift+E)">${icon("splitDown", 15)}</button>`],
+  ];
+  const dosRecursos = ativos().flatMap((r): [number, string][] => (r.botao ? [[r.botao.ordem, r.botao.html()]] : []));
+  return [...fixos, ...dosRecursos]
+    .sort((a, b) => a[0] - b[0])
+    .map(([, h]) => h)
+    .join("");
 }
 
 $("#tabbar").addEventListener("click", async (e) => {
@@ -825,14 +837,12 @@ $("#tabbar").addEventListener("click", async (e) => {
   if (act === "new-tab") return void newTerminal();
   if (act === "split-row") return void newTerminal(activeGroupId(), "row");
   if (act === "split-col") return void newTerminal(activeGroupId(), "col");
-  if (act === "chat") return void toggleChat();
-  if (act === "image") return void insertImages();
-  if (act === "files") {
-    toggleFiles();
-    return focusActive();
+  if (act && ativos().some((r) => r.acao?.(act))) {
+    if (act === "files") focusActive();
+    return;
   }
+  if (act === "image") return void insertImages();
   if (act === "voice") return toggleVoice();
-  if (act === "gravar") return void toggleGravacao();
   if (act === "search") {
     const id = activePaneId();
     if (id) panes.get(id)?.openSearch();
@@ -867,71 +877,6 @@ $("#tabbar").addEventListener("auxclick", (e) => {
 const VOICE_KEY = "\x1bk";
 /** Terminais gravando (pelo que o botão sabe; o envio, ao virar "trabalhando", zera). */
 const recording = new Set<string>();
-
-// ---------- Gravar etapas (docs/GRAVACAO_SPEC.md) ----------
-
-let grav = { ativa: false, preparando: false, etapas: 0, limite: false };
-/** Terminal que recebe o índice: o ativo quando a gravação começou. */
-let gravTerm: string | null = null;
-let gravOcupado = false;
-
-function gravButton() {
-  if (!api.native) return "";
-  if (!grav.ativa)
-    return `<button class="icon ${grav.preparando ? "on" : ""}" data-act="gravar" title="${grav.preparando ? "Cancelar" : "Gravar etapas da tela para o Claude (Ctrl+Shift+G)"}">${icon("record", 15)}</button>`;
-  const n = `${grav.etapas} ${grav.etapas === 1 ? "etapa" : "etapas"}${grav.limite ? " (limite)" : ""}`;
-  return `<button class="grav-on" data-act="gravar" title="Parar e colar o índice no terminal (Ctrl+Shift+G)">● ${n} · Parar</button>`;
-}
-
-async function toggleGravacao() {
-  if (gravOcupado) return;
-  gravOcupado = true;
-  try {
-    if (grav.ativa) await pararGravacao();
-    else if (grav.preparando) await api.gravacaoCancelar();
-    else await prepararGravacao();
-  } finally {
-    gravOcupado = false;
-  }
-}
-
-/** Congela as telas e abre o painel; a gravação começa no ● do painel. */
-async function prepararGravacao() {
-  const id = activePaneId();
-  if (!id) return toast("Abra um terminal: é nele que o índice das etapas vai ser colado.");
-  gravTerm = id;
-  try {
-    await api.gravacaoPreparar();
-  } catch (e) {
-    gravTerm = null;
-    toast(String(e));
-  }
-}
-
-async function pararGravacao() {
-  let r;
-  try {
-    r = await api.gravacaoParar();
-  } catch (e) {
-    grav = { ativa: false, preparando: false, etapas: 0, limite: false };
-    renderTabs();
-    return toast(String(e));
-  }
-  grav = { ativa: false, preparando: false, etapas: 0, limite: false };
-  renderTabs();
-  if (!r.linha) return api.notify("Gravação parada", "Nada mudou na tela: nenhuma etapa gravada.", undefined, false, false);
-  const alvo = gravTerm && term(gravTerm) ? gravTerm : activePaneId();
-  gravTerm = null;
-  if (!alvo || chatStates.has(alvo)) {
-    // Sem terminal (ou no modo chat): a linha vai para a área de transferência.
-    await api.clipboardWrite(r.linha);
-    toast(`${r.etapas} etapas gravadas. O texto foi copiado: cole onde quiser.`);
-  } else {
-    // Colagem (bracketed paste): o texto entra no prompt sem enviar.
-    api.termInput(alvo, `\x1b[200~${r.linha}\x1b[201~`);
-  }
-  api.notify("Etapas gravadas", `${r.etapas} ${r.etapas === 1 ? "etapa" : "etapas"}. O índice foi colado no terminal: escreva o pedido e envie.`, alvo ?? undefined, false, false);
-}
 
 function micButton() {
   const id = activePaneId();
@@ -1357,6 +1302,31 @@ function confirmDialog(html: string): Promise<boolean> {
   });
 }
 
+/** Diálogo com botões (o último é o "cancelar"); devolve o índice ou -1 (Esc). */
+function choiceDialog(html: string, botoes: string[]): Promise<number> {
+  return new Promise((resolve) => {
+    const root = document.createElement("div");
+    const bs = botoes
+      .map((b, i) => `<button data-v="${i}" class="${i === 0 ? "primary" : ""}">${esc(b)}</button>`)
+      .reverse()
+      .join("");
+    // Por cima do que estiver aberto (ex.: as Configurações), sem substituir.
+    root.innerHTML = `<div class="backdrop over"><div class="modal confirm" tabindex="-1"><p>${html}</p>
+      <div class="actions"><span class="spacer"></span>${bs}</div></div></div>`;
+    document.body.appendChild(root);
+    const m = root.querySelector<HTMLElement>(".modal")!;
+    const done = (v: number) => {
+      root.remove();
+      resolve(v);
+    };
+    m.querySelectorAll<HTMLElement>("[data-v]").forEach((b) => (b.onclick = () => done(Number(b.dataset.v))));
+    m.onkeydown = (e) => {
+      if (e.key === "Escape") done(-1);
+    };
+    m.querySelector<HTMLElement>(".primary")?.focus();
+  });
+}
+
 function contextMenu(x: number, y: number, items: [string, () => unknown, IconName?][]) {
   document.querySelector(".ctx")?.remove();
   const m = document.createElement("div");
@@ -1391,23 +1361,22 @@ function toast(msg: string, ms = 4000) {
 
 // ---------- Tela de PRs ----------
 
-let view: "terms" | "prs" | "file" | "run" = "terms";
+/** "terms" ou a tela de um recurso (`#<id>-view`: "prs", "file", "run"). */
+let view = "terms";
+const TELAS: Recurso[] = [];
 
-function setView(v: "terms" | "prs" | "file" | "run") {
-  if (v === "prs" && !prsEnabled()) v = "terms";
+function setView(v: string) {
+  // Tela de recurso desligado: volta aos terminais.
+  if (v !== "terms" && !ativos().some((r) => r.tela?.id === v)) v = "terms";
   view = v;
-  const prs = v === "prs";
   $("#tabbar").hidden = v !== "terms";
   $("#workspace").hidden = v !== "terms";
-  $("#prs-view").hidden = !prs;
-  $("#file-view").hidden = v !== "file";
-  $("#run-view").hidden = v !== "run";
-  if (v === "run") {
-    renderRun();
-    refitRun();
+  for (const r of TELAS) {
+    const id = r.tela!.id;
+    $(`#${id}-view`).hidden = v !== id;
+    document.body.classList.toggle(`view-${id}`, v === id);
   }
-  document.body.classList.toggle("view-prs", prs);
-  if (prs) renderPrs();
+  ativos().find((r) => r.tela?.id === v)?.tela?.abrir?.();
   renderNav();
   if (v === "terms") {
     requestAnimationFrame(() => panes.forEach((p) => p.fitNow()));
@@ -1417,21 +1386,14 @@ function setView(v: "terms" | "prs" | "file" | "run") {
 
 function renderNav() {
   if (MOBILE) appRefresh();
-  const b = $("#nav-prs");
-  b.hidden = !prsEnabled();
-  const w = waitingCount();
-  b.classList.toggle("on", view === "prs");
-  b.innerHTML = `${icon("pr", 15)}<span>Pull requests</span>
-    ${w ? `<b class="pill s-waiting" title="aguardando você">${w}</b>` : ""}<span class="num">${totalCount() || ""}</span>`;
-  const f = $("#nav-files");
-  f.hidden = MOBILE;
-  f.classList.toggle("on", filesOpen());
-  f.innerHTML = `${icon("folder", 15)}<span>Arquivos</span>`;
-  const r = $("#nav-run");
-  r.hidden = MOBILE || !api.procsStatus;
-  r.classList.toggle("on", view === "run");
-  const n = runningCount();
-  r.innerHTML = `${icon("terminal", 15)}<span>Janelas</span>${n ? `<b class="pill s-done" title="rodando algo">${n}</b>` : ""}`;
+  // Um item por recurso ligado que tem lugar na barra (Pull requests, Arquivos, Janelas).
+  $("#side-nav").innerHTML = ativos()
+    .filter((r) => r.nav)
+    .map((r) => {
+      const n = r.nav!;
+      return `<button class="nav-item ${n.ativo?.() ? "on" : ""}" data-recurso="${r.id}" title="${esc(n.titulo)}">${icon(n.icone, 15)}<span>${esc(n.rotulo)}</span>${n.extra?.() ?? ""}</button>`;
+    })
+    .join("");
 }
 
 function notifyPr(title: string, body: string) {
@@ -1462,7 +1424,6 @@ function applyLook() {
 
 // ---------- Celular (acesso remoto pelo navegador) ----------
 
-const MOBILE = !api.native && (matchMedia("(pointer: coarse)").matches || innerWidth < 820);
 const IS_MAC = navigator.userAgent.includes("Mac");
 
 function toggleDrawer(open = !document.body.classList.contains("drawer-open")) {
@@ -1833,7 +1794,10 @@ async function boot() {
     },
   });
   void initAccounts(() => renderSidebar());
-  $("#nav-prs").addEventListener("click", () => setView(view === "prs" ? "terms" : "prs"));
+  $("#side-nav").addEventListener("click", (e) => {
+    const id = (e.target as HTMLElement).closest<HTMLElement>("[data-recurso]")?.dataset.recurso;
+    ativos().find((r) => r.id === id)?.nav?.abrir();
+  });
   bindPrsView((t) => api.clipboardWrite(t), () => setView("terms"), () => toggleDrawer(true));
   initPrs(renderNav, notifyPr);
   renderNav();
@@ -1842,7 +1806,6 @@ async function boot() {
   $("#open-settings").addEventListener("click", () => openSettings(cfg.groups, focusActive, () => {
     applyLook();
     rerenderFooter();
-    if (!prsEnabled() && view === "prs") setView("terms");
     renderNav();
     renderPrs();
     prsConfigChanged();
@@ -1888,8 +1851,6 @@ async function boot() {
         requestAnimationFrame(() => panes.forEach((p) => p.fitNow()));
       },
     });
-    $("#nav-files").addEventListener("click", () => toggleFiles());
-    $("#nav-run").addEventListener("click", () => setView(view === "run" ? "terms" : "run"));
     initRun({
       cfg: () => cfg,
       setCfg: (c) => (cfg = { ...c, layout: cfg.layout }),
@@ -1900,7 +1861,9 @@ async function boot() {
       onChange: renderNav,
     });
     initViewer({ show: () => setView("file"), hide: () => setView("terms"), toast, confirm: confirmDialog });
+    initGravacao({ existe: (tid) => !!term(tid), emChat: (tid) => chatStates.has(tid), renderTabs });
   }
+  iniciarRecursos(recursoHost);
   await pollStatus();
   render();
   if (MOBILE) setupApp();
@@ -1924,22 +1887,56 @@ async function boot() {
   window.addEventListener("coliseu:onboarding", onboarding);
   if (shouldOnboard(cfg.terminals.length)) onboarding();
   initUpdates();
-  if (api.native) {
-    api.onGravacaoAtalho(() => void toggleGravacao());
-    api.onGravacao((e) => {
-      // Parou sozinha (30 min): cola o que foi gravado.
-      if (e.expirou) {
-        if (gravOcupado) return;
-        gravOcupado = true;
-        void pararGravacao().finally(() => (gravOcupado = false));
-        return;
-      }
-      grav = { ativa: e.ativa, preparando: e.preparando, etapas: e.etapas, limite: e.limite };
-      // Painel fechado sem gravar: o terminal escolhido deixa de valer.
-      if (!e.ativa && !e.preparando && !e.etapas) gravTerm = null;
-      renderTabs();
-    });
-  }
 }
+
+// ---------- Recursos opcionais (docs/RECURSOS_SPEC.md) ----------
+
+/** Modo chat: só o botão Chat ⇄ Terminal e o item do menu (chats abertos seguem até voltar). */
+const recursoChat: Recurso = {
+  id: "chat",
+  nome: "Modo chat",
+  descricao: "Conversa com o Claude em formato de chat, no lugar do terminal (botão Chat ⇄ Terminal).",
+  icone: "message",
+  disponivel: () => !MOBILE,
+  botao: {
+    ordem: 40,
+    html: () => `<button class="icon ${chatStates.has(activePaneId() ?? "") ? "on" : ""}" data-act="chat" title="Chat ⇄ Terminal">${icon("message", 15)}</button>`,
+  },
+  acao(act) {
+    if (act !== "chat") return false;
+    void toggleChat();
+    return true;
+  },
+  ligar() {},
+  desligar: () => true,
+};
+
+/** Navegador: o 🌐 nos terminais e a aba nas Configurações; o backend para de ler a conversa. */
+const recursoNavegador: Recurso = {
+  id: "navegador",
+  nome: "Navegador",
+  descricao: "Mostra quando o Claude está mexendo no navegador (Chrome DevTools ou extensão) e ajuda a ligar.",
+  icone: "globe",
+  disponivel: () => !!api.native,
+  ligar() {},
+  desligar: () => true,
+};
+
+// Ordem: a mesma da barra lateral e da aba Recursos.
+registrar(recursoPrs, recursoArquivos, recursoJanelas, recursoGravar, recursoNavegador, recursoChat, recursoCodex, recursoGrok);
+TELAS.push(...[recursoPrs, recursoArquivos, recursoJanelas].filter((r) => r.tela));
+
+const recursoHost: Host = {
+  cfg: () => cfg,
+  setCfg: (c) => (cfg = { ...c, layout: cfg.layout }),
+  activeGroupId,
+  activePaneId,
+  view: () => view,
+  setView,
+  toast,
+  escolher: choiceDialog,
+  render,
+  focar: focusActive,
+};
 
 void boot();

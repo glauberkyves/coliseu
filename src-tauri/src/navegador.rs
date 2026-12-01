@@ -175,6 +175,17 @@ pub fn mcp_add() -> Result<(), String> {
 
 // ---------- o Claude está usando o navegador? ----------
 
+/// Recurso "Navegador" ligado (docs/RECURSOS_SPEC.md): desligado, não lê a conversa.
+static LIGADO: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+
+pub fn set_ligado(on: bool) {
+    LIGADO.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+pub fn ligado() -> bool {
+    LIGADO.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 /// Ferramentas de navegador: (prefixo, caminho).
 const FERRAMENTAS: &[(&str, &str)] = &[("mcp__chrome-devtools__", "devtools"), ("mcp__claude-in-chrome__", "extensao")];
 

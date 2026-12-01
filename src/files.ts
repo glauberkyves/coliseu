@@ -1,6 +1,7 @@
 import { api, type FsEntry, type Group } from "./transport";
 import { icon, type IconName } from "./icons";
 import { esc } from "./labels";
+import { MOBILE, type Recurso } from "./recursos";
 
 export interface FilesHost {
   groups(): Group[];
@@ -279,5 +280,35 @@ export function initFiles(h: FilesHost) {
     host.onResize();
   });
 
-  if (read(OPEN_KEY)) toggleFiles(true);
 }
+
+const IS_MAC = navigator.userAgent.includes("Mac");
+
+/** Recurso "Arquivos" (docs/RECURSOS_SPEC.md): painel de pastas e o visualizador. */
+export const recursoArquivos: Recurso = {
+  id: "arquivos",
+  nome: "Arquivos",
+  descricao: "Painel com as pastas do grupo e visualizador de código e markdown.",
+  icone: "folder",
+  disponivel: () => !MOBILE,
+  nav: { rotulo: "Arquivos", icone: "folder", titulo: "Arquivos (Ctrl+Shift+B)", ativo: filesOpen, abrir: () => toggleFiles() },
+  botao: {
+    ordem: 80,
+    html: () =>
+      `<button class="icon ${filesOpen() ? "on" : ""}" data-act="files" title="Arquivos (${IS_MAC ? "⌘B" : "Ctrl+Shift+B"})">${icon("folder", 15)}</button>`,
+  },
+  acao(act) {
+    if (act !== "files") return false;
+    toggleFiles();
+    return true;
+  },
+  atalhos: { KeyB: () => toggleFiles(), "Meta+KeyB": () => toggleFiles() },
+  tela: { id: "file" },
+  ligar() {
+    if (root && read(OPEN_KEY)) toggleFiles(true);
+  },
+  desligar() {
+    if (root && filesOpen()) toggleFiles(false);
+    return true;
+  },
+};
