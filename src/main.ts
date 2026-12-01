@@ -325,11 +325,42 @@ async function copySelection() {
 }
 
 async function paste() {
-  const p = panes.get(activePaneId() ?? "");
+  const id = activePaneId() ?? "";
+  const p = panes.get(id);
   if (!p) return;
   const text = await api.clipboardRead().catch(() => "");
   if (text) p.term.paste(text);
+  else await pasteImage(id);
 }
+
+async function pasteImage(id: string) {
+  const path = await api.clipboardImage?.().catch(() => null);
+  if (!path) return false;
+  api.termInput(id, `${shellPath(path)} `);
+  return true;
+}
+
+async function insertImages() {
+  const id = activePaneId();
+  if (!id || !api.pickImages) return;
+  const paths = await api.pickImages().catch(() => []);
+  if (paths.length) api.termInput(id, paths.map(shellPath).join(" ") + " ");
+  focusActive();
+}
+
+document.addEventListener(
+  "paste",
+  (e) => {
+    const id = (e.target as HTMLElement).closest?.<HTMLElement>(".pane")?.dataset.id;
+    const data = e.clipboardData;
+    if (!id || !data || data.getData("text/plain")) return;
+    if (![...data.items].some((i) => i.type.startsWith("image/"))) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    void pasteImage(id);
+  },
+  true,
+);
 
 // ---------- Arrastar e soltar arquivos ----------
 
@@ -759,6 +790,7 @@ function renderTabs() {
     (gid ? `<button class="icon add" data-act="new-tab" title="Novo terminal (Ctrl+Shift+T)">${icon("plus", 15)}</button>
       <span class="spacer"></span>
       ${gravButton()}
+      ${api.pickImages && !MOBILE ? `<button class="icon" data-act="image" title="Adicionar imagem (ou cole com ${IS_MAC ? "⌘V" : "Ctrl+Shift+V"})">${icon("image", 15)}</button>` : ""}
       ${micButton()}
       <button class="icon ${chatStates.has(activePaneId() ?? "") ? "on" : ""}" data-act="chat" title="Chat ⇄ Terminal">${icon("message", 15)}</button>
       <button class="icon" data-act="search" title="Buscar no terminal (Ctrl+Shift+F)">${icon("search", 15)}</button>
@@ -776,6 +808,7 @@ $("#tabbar").addEventListener("click", async (e) => {
   if (act === "split-row") return void newTerminal(activeGroupId(), "row");
   if (act === "split-col") return void newTerminal(activeGroupId(), "col");
   if (act === "chat") return void toggleChat();
+  if (act === "image") return void insertImages();
   if (act === "files") {
     toggleFiles();
     return focusActive();

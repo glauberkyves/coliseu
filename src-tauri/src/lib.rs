@@ -193,6 +193,19 @@ fn proc_suggest(st: State<AppState>, group_id: String) -> Res<Vec<procs::Suggest
     Ok(procs::suggest(&g))
 }
 
+#[tauri::command]
+fn clipboard_image(app: AppHandle) -> Res<Option<String>> {
+    use tauri_plugin_clipboard_manager::ClipboardExt;
+    let Ok(img) = app.clipboard().read_image() else { return Ok(None) };
+    let (w, h) = (img.width(), img.height());
+    let buf = image::RgbaImage::from_raw(w, h, img.rgba().to_vec()).ok_or("imagem inválida na área de transferência")?;
+    let dir = dirs::cache_dir().unwrap_or_else(std::env::temp_dir).join("coliseu").join("drops");
+    std::fs::create_dir_all(&dir).map_err(err)?;
+    let id = uuid::Uuid::new_v4().simple().to_string();
+    let path = dir.join(format!("imagem-{}.png", &id[..8]));
+    buf.save(&path).map_err(err)?;
+    Ok(Some(path.to_string_lossy().into_owned()))
+}
 
 #[tauri::command]
 fn term_create(
@@ -864,6 +877,7 @@ pub fn run() {
             proc_start,
             proc_stop,
             proc_suggest,
+            clipboard_image,
             accounts_list,
             account_switch,
             account_alias,

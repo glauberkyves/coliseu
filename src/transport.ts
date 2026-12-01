@@ -304,6 +304,8 @@ export interface Transport {
   procStart?(id: string): Promise<void>;
   procStop?(id: string): void;
   procSuggest?(groupId: string): Promise<ProcSuggestion[]>;
+  clipboardImage?(): Promise<string | null>;
+  pickImages?(): Promise<string[]>;
   /** `push`: também manda para os celulares inscritos (Web Push). */
   notify(title: string, body: string, termId: string | undefined, sound: boolean, push?: boolean, desktop?: boolean): void;
   /** Web Push (docs/NOTIFY_SPEC.md). */
@@ -445,6 +447,15 @@ export const tauriTransport: Transport = {
   procStart: (id) => invoke("proc_start", { id }),
   procStop: (id) => void invoke("proc_stop", { id }),
   procSuggest: (groupId) => invoke("proc_suggest", { groupId }),
+  clipboardImage: () => invoke("clipboard_image"),
+  pickImages: async () => {
+    const r = await openDialog({
+      multiple: true,
+      title: "Escolha as imagens",
+      filters: [{ name: "Imagens", extensions: ["png", "jpg", "jpeg", "gif", "webp", "heic", "bmp", "tiff"] }],
+    });
+    return Array.isArray(r) ? r : typeof r === "string" ? [r] : [];
+  },
   notify: (title, body, termId, sound, push, desktop = true) => void invoke("notify", { title, body, termId, sound, push: !!push, desktop }),
   pushKey: () => invoke("push_key"),
   pushSubscribe: (endpoint, p256dh, auth, label) => invoke("push_subscribe", { endpoint, p256dh, auth, label }),
