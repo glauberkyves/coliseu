@@ -34,7 +34,7 @@ function projectsBlock(a: Account, active: boolean) {
             ${on ? icon("check", 12) : other ? `<small>${esc(shortName(other))}</small>` : ""}</button>`;
         })
         .join("")}</div>
-      <p class="proj-hint">Os terminais novos desses projetos usam ${esc(shortName(a))}.</p>`
+      <p class="proj-hint">Os terminais desses projetos passam a usar ${esc(shortName(a))}.</p>`
     : "";
   return `<div class="proj ${open ? "open" : ""}">
     <div class="proj-row">${icon("folder", 13)}<span class="proj-label">${active ? "Global" : "Projetos"}</span>
@@ -424,7 +424,7 @@ export async function openAccounts() {
       <span class="mtools"><button class="icon" data-act="refresh" title="Atualizar uso agora">${icon("refresh", 15)}</button>
       <button class="icon" data-act="close" title="Fechar (Esc)">${icon("x", 16)}</button></span></div>
     <p class="hint">“Usar” troca a conta global: vale para todo <code>claude</code> novo, dentro e fora do Coliseu.
-      Em “Projetos”, associe uma conta a grupos: os terminais novos deles usam essa conta.
+      Em “Projetos”, associe uma conta a grupos: os terminais deles passam a usar essa conta (os fixados em outra conta não mudam).
       Contas com pasta própria (como <code>~/.claude-trabalho</code>) só valem associadas.</p>
     <h4 class="sec">Claude</h4>
     <div id="acc-list"></div>

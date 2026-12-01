@@ -294,12 +294,26 @@ async function editGroup(g?: Group) {
     accounts: allowed,
     folders: g?.folders ?? [],
   };
-  const before = new Map(cfg.terminals.filter((t) => t.groupId === next.id).map((t) => [t.id, t.account ?? null]));
+  const before = termAccounts();
   cfg = await api.groupUpsert(next);
   render();
-  // O claude já aberto guarda a conta em memória: avisa quais terminais precisam reiniciá-lo.
+  warnAccountMoved(before);
+}
+
+const termAccounts = () => new Map(cfg.terminals.map((t) => [t.id, t.account ?? null]));
+
+/**
+ * Trocar a conta do grupo leva a conta aos terminais dele (backend). O claude já
+ * aberto guarda a conta em memória: o aviso só cita os terminais onde ele está rodando.
+ */
+function warnAccountMoved(before: Map<string, string | null>) {
   const moved = cfg.terminals.filter((t) => before.has(t.id) && before.get(t.id) !== (t.account ?? null));
-  if (moved.length) toast(`Conta aplicada a ${moved.map((t) => t.title).join(", ")}. Reinicie o claude neles (/exit e claude --resume).`);
+  if (!moved.length) return;
+  const n = moved.length === 1 ? "1 terminal" : `${moved.length} terminais`;
+  const open = moved.filter((t) => status[t.id]?.claude);
+  if (!open.length) return toast(`Conta aplicada a ${n}. Vale no próximo claude aberto.`);
+  const names = open.map((t) => cleanTitle(status[t.id]) || t.title).join(", ");
+  toast(`Conta aplicada a ${n}. O claude já aberto em ${names} segue na conta antiga até reiniciar (/exit e claude --resume).`, 10_000);
 }
 
 async function chooseTermAccount(tid: string) {
@@ -1367,12 +1381,12 @@ function contextMenu(x: number, y: number, items: [string, () => unknown, IconNa
   setTimeout(() => window.addEventListener("click", () => m.remove(), { once: true }));
 }
 
-function toast(msg: string) {
+function toast(msg: string, ms = 4000) {
   const t = document.createElement("div");
   t.className = "toast";
   t.textContent = msg;
   document.body.appendChild(t);
-  setTimeout(() => t.remove(), 4000);
+  setTimeout(() => t.remove(), ms);
 }
 
 // ---------- Tela de PRs ----------
@@ -1803,6 +1817,7 @@ async function boot() {
   setProjects({
     groups: () => cfg.groups,
     assign: async (accountId, groupIds) => {
+      const before = termAccounts();
       for (const g of cfg.groups) {
         const want = groupIds.includes(g.id);
         if (want === (g.account === accountId)) continue;
@@ -1814,6 +1829,7 @@ async function boot() {
         });
       }
       render();
+      warnAccountMoved(before);
     },
   });
   void initAccounts(() => renderSidebar());
