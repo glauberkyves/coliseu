@@ -24,6 +24,7 @@ import { createConvoBar } from "./mobile/convo";
 import { accountsTab, prsTab } from "./mobile/pages";
 import { filesOpen, initFiles, renderFiles, toggleFiles } from "./files";
 import { initViewer, openFile } from "./viewer";
+import { previousTerm, touchRecent } from "./recent";
 
 // ---------- Estado ----------
 
@@ -46,6 +47,8 @@ interface Layout {
 let cfg: Config = { groups: [], terminals: [], layout: null, settings: null };
 let layout: Layout = { tabs: [], activeTab: {}, activePane: {}, collapsed: {} };
 let status: Record<string, TermStatus> = {};
+/** Terminais focados, o mais recente por último (Ctrl+Tab num grupo de uma aba só). */
+let recentTerms: string[] = [];
 const panes = new Map<string, Pane>();
 const tabEls = new Map<string, HTMLDivElement>();
 
@@ -205,6 +208,18 @@ function cycleTab(delta: number) {
   if (tabs.length) activateTab(tabs[(i + delta + tabs.length) % tabs.length].id);
 }
 
+/**
+ * Ctrl+Tab / Ctrl+Shift+Tab: alterna as abas do grupo. Com uma aba só (ou nenhuma),
+ * não há para onde ir no grupo, então volta ao terminal usado antes, mesmo de outro grupo.
+ * @param delta 1 para a próxima aba, -1 para a anterior
+ */
+function switchTab(delta: number) {
+  const gid = activeGroupId();
+  if (gid && tabsOf(gid).length > 1) return cycleTab(delta);
+  const prev = previousTerm(recentTerms, activePaneId(), (id) => !!tabOfTerm(id));
+  if (prev) activateTerminal(prev);
+}
+
 function cyclePane(delta: number) {
   const tab = activeTab();
   if (!tab || tab.panes.length < 2) return;
@@ -217,6 +232,7 @@ function focusActive() {
   if (document.querySelector(".onboarding")) return; // primeiros passos abertos: o foco é deles
   const id = activePaneId();
   if (!id) return;
+  recentTerms = touchRecent(recentTerms, id);
   requestAnimationFrame(() => {
     const chat = chatViews.get(id);
     // No celular não foca a caixa do chat sozinho (abriria o teclado).
@@ -391,6 +407,10 @@ function handleKey(e: KeyboardEvent): boolean {
   // Cmd+T (macOS): nova aba na pasta do terminal ativo, como no Terminal/iTerm.
   if (e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey && e.code === "KeyT") {
     void newTerminal();
+    return true;
+  }
+  if (e.ctrlKey && !e.altKey && !e.metaKey && e.key === "Tab") {
+    switchTab(e.shiftKey ? -1 : 1);
     return true;
   }
   if (e.ctrlKey && !e.shiftKey && !e.altKey && (e.key === "PageUp" || e.key === "PageDown")) {
@@ -901,6 +921,7 @@ function ensurePane(tid: string) {
   let p = panes.get(tid);
   if (!p) {
     p = new Pane(tid, handleKey, () => {
+      recentTerms = touchRecent(recentTerms, tid);
       const tab = tabOfTerm(tid);
       if (unseen.delete(tid)) renderSidebar();
       if (tab && layout.activePane[tab.id] !== tid) {
