@@ -1,6 +1,9 @@
 // Ícones Lucide como strings SVG (para usar dentro dos templates HTML).
 import {
   ArrowDown,
+  ArrowLeft,
+  ListTodo,
+  NotebookPen,
   ArrowLeftRight,
   ArrowUp,
   Bell,
@@ -65,6 +68,9 @@ import {
 
 const ICONS = {
   arrowDown: ArrowDown,
+  arrowLeft: ArrowLeft,
+  todo: ListTodo,
+  notes: NotebookPen,
   arrowUp: ArrowUp,
   bell: Bell,
   caseSensitive: CaseSensitive,

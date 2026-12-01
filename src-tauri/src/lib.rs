@@ -15,6 +15,7 @@ mod platform;
 mod procinfo;
 mod procs;
 mod docker;
+mod notes;
 mod prs;
 mod pty;
 mod push;
@@ -138,6 +139,7 @@ fn group_delete(st: State<AppState>, id: String) -> Res<Config> {
         procs::remove(&p.id);
     }
     cfg.procs.retain(|p| p.group_id != id);
+    notes::remove(&id);
     persist(&cfg);
     Ok(cfg.clone())
 }
@@ -213,6 +215,16 @@ async fn docker_logs(id: String, project: Option<bool>, tail: Option<u32>) -> Re
 #[tauri::command]
 fn docker_open() -> Res<()> {
     docker::open_desktop()
+}
+
+#[tauri::command]
+fn notes_get(group_id: String) -> Res<serde_json::Value> {
+    notes::get(&group_id)
+}
+
+#[tauri::command]
+fn notes_save(group_id: String, data: serde_json::Value) -> Res<()> {
+    notes::save(&group_id, &data)
 }
 
 #[tauri::command]
@@ -910,6 +922,8 @@ pub fn run() {
             docker_act,
             docker_logs,
             docker_open,
+            notes_get,
+            notes_save,
             accounts_list,
             account_switch,
             account_alias,

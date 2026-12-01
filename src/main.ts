@@ -23,6 +23,7 @@ import { homeTab } from "./mobile/home";
 import { createConvoBar } from "./mobile/convo";
 import { accountsTab, prsTab } from "./mobile/pages";
 import { filesOpen, initFiles, renderFiles, toggleFiles } from "./files";
+import { initNotes, notesOpen, renderNotes, toggleNotes } from "./notes";
 import { initRun, openRunWindow, refitRun, renderRun, runningCount } from "./run";
 import { dockerAvailable, dockerRunningCount, dockerShown, initDocker } from "./docker";
 import { initViewer, openFile } from "./viewer";
@@ -414,13 +415,18 @@ function handleKey(e: KeyboardEvent): boolean {
       case "KeyR": { const id = activePaneId(); if (id) inlineRename(id); return true; }
       case "KeyF": { const id = activePaneId(); if (id) panes.get(id)?.openSearch(); return true; }
       case "KeyP": { if (prsEnabled()) setView(view === "prs" ? "terms" : "prs"); return true; }
-      case "KeyB": { if (!MOBILE) toggleFiles(); return true; }
+      case "KeyB": { if (!MOBILE) toggleSide("files"); return true; }
+      case "KeyJ": { if (!MOBILE) toggleSide("notes"); return true; }
       case "KeyL": { if (!MOBILE) setView(view === "run" ? "terms" : "run"); return true; }
       case "KeyK": { if (!MOBILE && api.dockerList) setView(view === "docker" ? "terms" : "docker"); return true; }
     }
   }
   if (e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey && e.code === "KeyB" && !MOBILE) {
-    toggleFiles();
+    toggleSide("files");
+    return true;
+  }
+  if (e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey && e.code === "KeyJ" && !MOBILE) {
+    toggleSide("notes");
     return true;
   }
   // Cmd+T (macOS): nova aba na pasta do terminal ativo, como no Terminal/iTerm.
@@ -798,7 +804,30 @@ function renderTabs() {
       <button class="icon" data-act="search" title="Buscar no terminal (Ctrl+Shift+F)">${icon("search", 15)}</button>
       <button class="icon" data-act="split-row" title="Dividir lado a lado (Ctrl+Shift+D)">${icon("splitRight", 15)}</button>
       <button class="icon" data-act="split-col" title="Dividir em cima/baixo (Ctrl+Shift+E)">${icon("splitDown", 15)}</button>
+      ${MOBILE ? "" : `<button class="icon ${notesOpen() ? "on" : ""}" data-act="notes" title="Tarefas e notas do projeto (${IS_MAC ? "⌘J" : "Ctrl+Shift+J"})">${icon("notes", 15)}</button>`}
       ${MOBILE ? "" : `<button class="icon ${filesOpen() ? "on" : ""}" data-act="files" title="Arquivos (${IS_MAC ? "⌘B" : "Ctrl+Shift+B"})">${icon("folder", 15)}</button>`}` : "");
+}
+
+function showSide(panel: "files" | "notes") {
+  if (panel === "files") {
+    if (notesOpen()) toggleNotes(false);
+    if (!filesOpen()) toggleFiles(true);
+  } else {
+    if (filesOpen()) toggleFiles(false);
+    if (!notesOpen()) toggleNotes(true);
+  }
+  renderNav();
+  renderTabs();
+}
+
+function toggleSide(panel: "files" | "notes") {
+  const open = panel === "files" ? filesOpen() : notesOpen();
+  if (open) {
+    if (panel === "files") toggleFiles(false);
+    else toggleNotes(false);
+    renderNav();
+    renderTabs();
+  } else showSide(panel);
 }
 
 $("#tabbar").addEventListener("click", async (e) => {
@@ -811,8 +840,8 @@ $("#tabbar").addEventListener("click", async (e) => {
   if (act === "split-col") return void newTerminal(activeGroupId(), "col");
   if (act === "chat") return void toggleChat();
   if (act === "image") return void insertImages();
-  if (act === "files") {
-    toggleFiles();
+  if (act === "files" || act === "notes") {
+    toggleSide(act);
     return focusActive();
   }
   if (act === "voice") return toggleVoice();
@@ -1210,6 +1239,7 @@ function render() {
   renderTabs();
   renderWorkspace();
   renderFiles();
+  renderNotes();
 }
 
 // ---------- Diálogos ----------
@@ -1881,7 +1911,20 @@ async function boot() {
         requestAnimationFrame(() => panes.forEach((p) => p.fitNow()));
       },
     });
-    $("#nav-files").addEventListener("click", () => toggleFiles());
+    initNotes({
+      groups: () => cfg.groups,
+      chats: (gid) => cfg.terminals.filter((t) => t.groupId === gid).map((t) => ({ id: t.id, title: t.title })),
+      activeGroupId,
+      activeChatId: activePaneId,
+      toast,
+      confirm: confirmDialog,
+      onResize: () => {
+        renderNav();
+        renderTabs();
+        requestAnimationFrame(() => panes.forEach((p) => p.fitNow()));
+      },
+    });
+    $("#nav-files").addEventListener("click", () => toggleSide("files"));
     $("#nav-run").addEventListener("click", () => setView(view === "run" ? "terms" : "run"));
     initRun({
       cfg: () => cfg,

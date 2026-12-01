@@ -191,6 +191,35 @@ function applyWidth(w: number) {
   document.documentElement.style.setProperty("--files-w", `${w}px`);
 }
 
+export function bindPanelResize(handle: HTMLElement, onResize: () => void) {
+  handle.addEventListener("mousedown", (ev) => {
+    ev.preventDefault();
+    const panel = handle.parentElement!;
+    const startX = ev.clientX;
+    const startW = panel.getBoundingClientRect().width;
+    document.body.classList.add("resizing-sidebar");
+    let w = startW;
+    const move = (m: MouseEvent) => {
+      w = Math.round(Math.min(640, Math.max(180, startW - (m.clientX - startX))));
+      applyWidth(w);
+    };
+    const up = () => {
+      document.body.classList.remove("resizing-sidebar");
+      window.removeEventListener("mousemove", move);
+      window.removeEventListener("mouseup", up);
+      store(W_KEY, String(w));
+      onResize();
+    };
+    window.addEventListener("mousemove", move);
+    window.addEventListener("mouseup", up);
+  });
+  handle.addEventListener("dblclick", () => {
+    applyWidth(W_DEFAULT);
+    store(W_KEY, "");
+    onResize();
+  });
+}
+
 export function filesOpen() {
   return !!root && !root.hidden;
 }
@@ -252,32 +281,7 @@ export function initFiles(h: FilesHost) {
     if (g) host.contextMenu(ev.clientX, ev.clientY, [["Adicionar pasta", () => addFolder(g), "plus"]]);
   });
 
-  const handle = root.querySelector(".files-resize") as HTMLElement;
-  handle.addEventListener("mousedown", (ev) => {
-    ev.preventDefault();
-    const startX = ev.clientX;
-    const startW = root.getBoundingClientRect().width;
-    document.body.classList.add("resizing-sidebar");
-    let w = startW;
-    const move = (m: MouseEvent) => {
-      w = Math.round(Math.min(640, Math.max(180, startW - (m.clientX - startX))));
-      applyWidth(w);
-    };
-    const up = () => {
-      document.body.classList.remove("resizing-sidebar");
-      window.removeEventListener("mousemove", move);
-      window.removeEventListener("mouseup", up);
-      store(W_KEY, String(w));
-      host.onResize();
-    };
-    window.addEventListener("mousemove", move);
-    window.addEventListener("mouseup", up);
-  });
-  handle.addEventListener("dblclick", () => {
-    applyWidth(W_DEFAULT);
-    store(W_KEY, "");
-    host.onResize();
-  });
+  bindPanelResize(root.querySelector(".files-resize") as HTMLElement, () => host.onResize());
 
   if (read(OPEN_KEY)) toggleFiles(true);
 }
