@@ -13,7 +13,7 @@ import { loadSettings, openSettings, settings } from "./settings";
 import { openOnboarding, setupTerms, shouldOnboard } from "./onboarding";
 import { initUpdates } from "./update";
 import { accountById, accounts, initAccounts, rerenderFooter, setCommandOpener, setProjects, setUsageListener, shortName } from "./accounts";
-import { bindPrsView, initPrs, prsConfigChanged, prsEnabled, render as renderPrs, totalCount, waitingCount } from "./prs";
+import { bindPrsView, initPrs, loadRepoGroups, prsConfigChanged, prsEnabled, render as renderPrs, setPrGroups, totalCount, waitingCount } from "./prs";
 import type { Terminal } from "./transport";
 import { contextLevel, esc, fmtTokens, SHELLS, WAITING_LABEL } from "./labels";
 import { addTab, currentScreen, goHome, initApp, openConvo, refresh as appRefresh, setConvoBar, type AppHost } from "./mobile/shell";
@@ -1393,7 +1393,10 @@ function setView(v: typeof view) {
     refitRun();
   }
   document.body.classList.toggle("view-prs", prs);
-  if (prs) renderPrs();
+  if (prs) {
+    renderPrs();
+    void loadRepoGroups();
+  }
   renderNav();
   if (v === "terms") {
     requestAnimationFrame(() => panes.forEach((p) => p.fitNow()));
@@ -1825,6 +1828,7 @@ async function boot() {
   $("#nav-prs").addEventListener("click", () => setView(view === "prs" ? "terms" : "prs"));
   bindPrsView((t) => api.clipboardWrite(t), () => setView("terms"), () => toggleDrawer(true));
   initPrs(renderNav, notifyPr);
+  setPrGroups(() => cfg.groups);
   renderNav();
   api.onFocusTerm((id) => activateTerminal(id));
   api.onFileDrop?.((e) => void onFileDrop(e));

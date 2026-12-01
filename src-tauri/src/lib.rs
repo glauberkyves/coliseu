@@ -482,6 +482,12 @@ async fn prs_whoami() -> Option<String> {
 }
 
 #[tauri::command]
+async fn prs_repo_groups(st: State<'_, AppState>) -> Result<HashMap<String, String>, String> {
+    let groups = st.cfg.lock().groups.clone();
+    tauri::async_runtime::spawn_blocking(move || prs::repo_groups(&groups)).await.map_err(err)
+}
+
+#[tauri::command]
 async fn setup_check() -> onboard::Check {
     tauri::async_runtime::spawn_blocking(onboard::check).await.unwrap_or_default()
 }
@@ -917,6 +923,7 @@ pub fn run() {
             grok_add,
             grok_remove,
             prs_get,
+            prs_repo_groups,
             prs_whoami,
             state_version,
             remote_status,

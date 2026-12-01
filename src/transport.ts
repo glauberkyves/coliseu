@@ -326,6 +326,7 @@ export interface Transport {
   procSuggest?(groupId: string): Promise<ProcSuggestion[]>;
   clipboardImage?(): Promise<string | null>;
   pickImages?(): Promise<string[]>;
+  prsRepoGroups?(): Promise<Record<string, string>>;
   dockerList?(): Promise<DockerState>;
   dockerAct?(ids: string[], verb: "start" | "stop" | "restart" | "pause" | "unpause" | "rm"): Promise<void>;
   dockerLogs?(id: string, tail?: number, project?: boolean): Promise<string>;
@@ -472,6 +473,7 @@ export const tauriTransport: Transport = {
   procStop: (id) => void invoke("proc_stop", { id }),
   procSuggest: (groupId) => invoke("proc_suggest", { groupId }),
   clipboardImage: () => invoke("clipboard_image"),
+  prsRepoGroups: () => invoke("prs_repo_groups"),
   dockerList: () => invoke("docker_list"),
   dockerAct: (ids, verb) => invoke("docker_act", { ids, verb }),
   dockerLogs: (id, tail, project) => invoke("docker_logs", { id, tail, project }),

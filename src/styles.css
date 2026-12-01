@@ -1745,3 +1745,6 @@ body.mobile .chat-cwd { display: none; }
 .lw-filter input { width: 140px; border: none; outline: none; background: none; color: var(--text); font: inherit; font-size: 12px; }
 .lw.floating .lw-filter input { width: 90px; }
 .lw-log { flex: 1; min-height: 0; margin: 0; overflow: auto; padding: 10px 14px; background: var(--bg); font-family: var(--font-mono); font-size: 11.5px; line-height: 1.5; color: var(--text-2); white-space: pre-wrap; word-break: break-all; }
+.pr-filters { display: flex; gap: 4px; flex-wrap: wrap; padding: 14px 28px 0; max-width: 1080px; }
+.pr-filters .run-group svg { color: var(--muted); }
+.pr-group { display: inline-flex; align-items: center; gap: 6px; padding: 1px 8px; border-radius: 999px; background: var(--surface-2); color: var(--text-2); font-size: 11.5px; }

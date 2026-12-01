@@ -355,3 +355,66 @@ mod tests {
         println!("erros: {errors:?}");
     }
 }
+
+fn repo_of_url(url: &str) -> Option<String> {
+    let path = url.trim().trim_end_matches('/').trim_end_matches(".git");
+    let mut parts = path.rsplit(['/', ':']);
+    let repo = parts.next()?;
+    let org = parts.next()?;
+    (!org.is_empty() && !repo.is_empty()).then(|| format!("{org}/{repo}").to_lowercase())
+}
+
+fn git_config_of(dir: &std::path::Path) -> Option<std::path::PathBuf> {
+    let dot = dir.join(".git");
+    if dot.is_dir() {
+        return Some(dot.join("config"));
+    }
+    let gitdir = std::fs::read_to_string(&dot).ok()?.strip_prefix("gitdir:")?.trim().to_owned();
+    let gitdir = dir.join(gitdir);
+    let common = if gitdir.parent()?.ends_with("worktrees") { gitdir.parent()?.parent()?.to_path_buf() } else { gitdir };
+    Some(common.join("config"))
+}
+
+fn remotes_of(dir: &std::path::Path) -> Vec<String> {
+    let Some(text) = git_config_of(dir).and_then(|p| std::fs::read_to_string(p).ok()) else {
+        return vec![];
+    };
+    text.lines().filter_map(|l| l.trim().strip_prefix("url")?.trim_start().strip_prefix('=')).filter_map(repo_of_url).collect()
+}
+
+pub fn repo_groups(groups: &[crate::config::Group]) -> std::collections::HashMap<String, String> {
+    let mut direct = std::collections::HashMap::new();
+    let mut nested = std::collections::HashMap::new();
+    for g in groups {
+        let mut dirs = vec![g.cwd.clone()];
+        dirs.extend(g.folders.iter().cloned());
+        for d in dirs {
+            let path = std::path::PathBuf::from(crate::config::resolve_cwd(&d));
+            let own = remotes_of(&path);
+            if !own.is_empty() {
+                for r in own {
+                    direct.entry(r).or_insert_with(|| g.id.clone());
+                }
+                continue;
+            }
+            if dirs::home_dir().is_some_and(|h| h == path) {
+                continue;
+            }
+            let mut kids: Vec<_> = std::fs::read_dir(&path)
+                .into_iter()
+                .flatten()
+                .flatten()
+                .map(|e| e.path())
+                .filter(|p| p.is_dir() && !p.file_name().is_some_and(|n| n.to_string_lossy().starts_with('.')))
+                .collect();
+            kids.sort();
+            for k in kids.into_iter().take(120) {
+                for r in remotes_of(&k) {
+                    nested.entry(r).or_insert_with(|| g.id.clone());
+                }
+            }
+        }
+    }
+    nested.extend(direct);
+    nested
+}
