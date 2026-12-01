@@ -23,6 +23,7 @@ import { homeTab } from "./mobile/home";
 import { createConvoBar } from "./mobile/convo";
 import { accountsTab, prsTab } from "./mobile/pages";
 import { filesOpen, initFiles, renderFiles, toggleFiles } from "./files";
+import { initRun, refitRun, renderRun, runningCount } from "./run";
 import { initViewer, openFile } from "./viewer";
 
 // ---------- Estado ----------
@@ -324,11 +325,42 @@ async function copySelection() {
 }
 
 async function paste() {
-  const p = panes.get(activePaneId() ?? "");
+  const id = activePaneId() ?? "";
+  const p = panes.get(id);
   if (!p) return;
   const text = await api.clipboardRead().catch(() => "");
   if (text) p.term.paste(text);
+  else await pasteImage(id);
 }
+
+async function pasteImage(id: string) {
+  const path = await api.clipboardImage?.().catch(() => null);
+  if (!path) return false;
+  api.termInput(id, `${shellPath(path)} `);
+  return true;
+}
+
+async function insertImages() {
+  const id = activePaneId();
+  if (!id || !api.pickImages) return;
+  const paths = await api.pickImages().catch(() => []);
+  if (paths.length) api.termInput(id, paths.map(shellPath).join(" ") + " ");
+  focusActive();
+}
+
+document.addEventListener(
+  "paste",
+  (e) => {
+    const id = (e.target as HTMLElement).closest?.<HTMLElement>(".pane")?.dataset.id;
+    const data = e.clipboardData;
+    if (!id || !data || data.getData("text/plain")) return;
+    if (![...data.items].some((i) => i.type.startsWith("image/"))) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    void pasteImage(id);
+  },
+  true,
+);
 
 // ---------- Arrastar e soltar arquivos ----------
 
@@ -382,6 +414,7 @@ function handleKey(e: KeyboardEvent): boolean {
       case "KeyF": { const id = activePaneId(); if (id) panes.get(id)?.openSearch(); return true; }
       case "KeyP": { if (prsEnabled()) setView(view === "prs" ? "terms" : "prs"); return true; }
       case "KeyB": { if (!MOBILE) toggleFiles(); return true; }
+      case "KeyL": { if (!MOBILE) setView(view === "run" ? "terms" : "run"); return true; }
     }
   }
   if (e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey && e.code === "KeyB" && !MOBILE) {
@@ -757,6 +790,7 @@ function renderTabs() {
     (gid ? `<button class="icon add" data-act="new-tab" title="Novo terminal (Ctrl+Shift+T)">${icon("plus", 15)}</button>
       <span class="spacer"></span>
       ${gravButton()}
+      ${api.pickImages && !MOBILE ? `<button class="icon" data-act="image" title="Adicionar imagem (ou cole com ${IS_MAC ? "⌘V" : "Ctrl+Shift+V"})">${icon("image", 15)}</button>` : ""}
       ${micButton()}
       <button class="icon ${chatStates.has(activePaneId() ?? "") ? "on" : ""}" data-act="chat" title="Chat ⇄ Terminal">${icon("message", 15)}</button>
       <button class="icon" data-act="search" title="Buscar no terminal (Ctrl+Shift+F)">${icon("search", 15)}</button>
@@ -774,6 +808,7 @@ $("#tabbar").addEventListener("click", async (e) => {
   if (act === "split-row") return void newTerminal(activeGroupId(), "row");
   if (act === "split-col") return void newTerminal(activeGroupId(), "col");
   if (act === "chat") return void toggleChat();
+  if (act === "image") return void insertImages();
   if (act === "files") {
     toggleFiles();
     return focusActive();
@@ -1338,9 +1373,9 @@ function toast(msg: string) {
 
 // ---------- Tela de PRs ----------
 
-let view: "terms" | "prs" | "file" = "terms";
+let view: "terms" | "prs" | "file" | "run" = "terms";
 
-function setView(v: "terms" | "prs" | "file") {
+function setView(v: "terms" | "prs" | "file" | "run") {
   if (v === "prs" && !prsEnabled()) v = "terms";
   view = v;
   const prs = v === "prs";
@@ -1348,6 +1383,11 @@ function setView(v: "terms" | "prs" | "file") {
   $("#workspace").hidden = v !== "terms";
   $("#prs-view").hidden = !prs;
   $("#file-view").hidden = v !== "file";
+  $("#run-view").hidden = v !== "run";
+  if (v === "run") {
+    renderRun();
+    refitRun();
+  }
   document.body.classList.toggle("view-prs", prs);
   if (prs) renderPrs();
   renderNav();
@@ -1369,6 +1409,11 @@ function renderNav() {
   f.hidden = MOBILE;
   f.classList.toggle("on", filesOpen());
   f.innerHTML = `${icon("folder", 15)}<span>Arquivos</span>`;
+  const r = $("#nav-run");
+  r.hidden = MOBILE || !api.procsStatus;
+  r.classList.toggle("on", view === "run");
+  const n = runningCount();
+  r.innerHTML = `${icon("terminal", 15)}<span>Janelas</span>${n ? `<b class="pill s-done" title="rodando algo">${n}</b>` : ""}`;
 }
 
 function notifyPr(title: string, body: string) {
@@ -1586,6 +1631,7 @@ function initSidebarResize() {
 api.onChatEvent(onChatEvent);
 
 api.onTermExit(({ id, gone }) => {
+  if (id.startsWith("proc-")) return;
   if (gone) {
     if (settings.notify.exited) notifyTerm(id, "Terminal encerrado", term(id)?.cwd ?? "");
     removePane(id);
@@ -1823,6 +1869,16 @@ async function boot() {
       },
     });
     $("#nav-files").addEventListener("click", () => toggleFiles());
+    $("#nav-run").addEventListener("click", () => setView(view === "run" ? "terms" : "run"));
+    initRun({
+      cfg: () => cfg,
+      setCfg: (c) => (cfg = { ...c, layout: cfg.layout }),
+      activeGroupId,
+      form: formDialog,
+      toast,
+      visible: () => view === "run",
+      onChange: renderNav,
+    });
     initViewer({ show: () => setView("file"), hide: () => setView("terms"), toast, confirm: confirmDialog });
   }
   await pollStatus();
