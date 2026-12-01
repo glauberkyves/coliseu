@@ -267,7 +267,7 @@ async function editGroup(g?: Group) {
     },
     {
       key: "account",
-      label: "Conta padrão dos novos terminais",
+      label: "Conta do grupo (terminais fixados em outra conta não mudam)",
       value: g?.account ?? "",
       options: [["", "Seguir a conta global"], ...accounts.map(accountOption)],
     },
@@ -294,8 +294,12 @@ async function editGroup(g?: Group) {
     accounts: allowed,
     folders: g?.folders ?? [],
   };
+  const before = new Map(cfg.terminals.filter((t) => t.groupId === next.id).map((t) => [t.id, t.account ?? null]));
   cfg = await api.groupUpsert(next);
   render();
+  // O claude já aberto guarda a conta em memória: avisa quais terminais precisam reiniciá-lo.
+  const moved = cfg.terminals.filter((t) => before.has(t.id) && before.get(t.id) !== (t.account ?? null));
+  if (moved.length) toast(`Conta aplicada a ${moved.map((t) => t.title).join(", ")}. Reinicie o claude neles (/exit e claude --resume).`);
 }
 
 async function chooseTermAccount(tid: string) {
