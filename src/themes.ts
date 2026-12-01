@@ -1,11 +1,12 @@
 // Temas: tokens de CSS (em styles.css, por [data-theme]) + paleta do terminal.
 import type { ITheme } from "@xterm/xterm";
 
-export type ThemeId = "preto" | "grafite" | "claro";
+export type ThemeId = "preto" | "grafite" | "gruvbox" | "claro";
 
 export const THEMES: { id: ThemeId; label: string; desc: string }[] = [
   { id: "preto", label: "Preto", desc: "Fundo preto, contraste alto" },
   { id: "grafite", label: "Grafite", desc: "Cinza-escuro, mais suave" },
+  { id: "gruvbox", label: "Gruvbox", desc: "Gruvbox Material Dark, tons quentes" },
   { id: "claro", label: "Claro", desc: "Fundo branco" },
 ];
 
@@ -39,6 +40,22 @@ export const TERM_THEMES: Record<ThemeId, ITheme> = {
     scrollbarSliderHoverBackground: "#ffffff26",
     scrollbarSliderActiveBackground: "#ffffff33",
   },
+  // Mesma paleta do tema "Gruvbox Material Dark" do Ghostty.
+  gruvbox: {
+    black: "#282828", red: "#ea6962", green: "#a9b665", yellow: "#d8a657",
+    blue: "#7daea3", magenta: "#d3869b", cyan: "#89b482", white: "#d4be98",
+    brightBlack: "#7c6f64", brightRed: "#ea6962", brightGreen: "#a9b665", brightYellow: "#d8a657",
+    brightBlue: "#7daea3", brightMagenta: "#d3869b", brightCyan: "#89b482", brightWhite: "#ddc7a1",
+    background: "#282828",
+    foreground: "#d4be98",
+    cursor: "#d4be98",
+    cursorAccent: "#282828",
+    selectionBackground: "#d4be98",
+    selectionForeground: "#282828",
+    scrollbarSliderBackground: "#d4be9814",
+    scrollbarSliderHoverBackground: "#d4be9826",
+    scrollbarSliderActiveBackground: "#d4be9833",
+  },
   claro: {
     background: "#ffffff",
     foreground: "#27272a",
@@ -55,13 +72,21 @@ export const TERM_THEMES: Record<ThemeId, ITheme> = {
   },
 };
 
+const FALLBACK = '"DejaVu Sans Mono", Menlo, monospace';
+
 export const TERM_FONTS: { id: string; label: string; css: string }[] = [
-  { id: "ubuntu", label: "Ubuntu Mono", css: '"Ubuntu Mono", "DejaVu Sans Mono", monospace' },
-  { id: "jetbrains", label: "JetBrains Mono", css: '"JetBrains Mono", "DejaVu Sans Mono", monospace' },
-  { id: "dejavu", label: "DejaVu Sans Mono", css: '"DejaVu Sans Mono", monospace' },
+  { id: "ubuntu", label: "Ubuntu Mono", css: `"Ubuntu Mono", ${FALLBACK}` },
+  { id: "jetbrains", label: "JetBrains Mono", css: `"JetBrains Mono", ${FALLBACK}` },
+  { id: "dejavu", label: "DejaVu Sans Mono", css: FALLBACK },
+  { id: "menlo", label: "Menlo", css: `Menlo, ${FALLBACK}` },
+  { id: "sfmono", label: "SF Mono", css: `"SF Mono", ui-monospace, ${FALLBACK}` },
+  { id: "fira", label: "Fira Code", css: `"Fira Code", ${FALLBACK}` },
+  { id: "custom", label: "Personalizada…", css: FALLBACK },
 ];
 
-export function fontCss(id: string) {
+export function fontCss(id: string, custom = "") {
+  const name = custom.trim().replace(/["\\;{}]/g, "");
+  if (id === "custom" && name) return `"${name}", ${FALLBACK}`;
   return (TERM_FONTS.find((f) => f.id === id) ?? TERM_FONTS[0]).css;
 }
 

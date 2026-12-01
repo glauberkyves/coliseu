@@ -26,7 +26,14 @@ export interface UiSettings {
   showCodex: boolean;
   theme: ThemeId;
   termFont: string;
+  termFontCustom: string;
+  termShell: string;
   termFontSize: number;
+  /** Altura da linha do terminal (múltiplo da altura da fonte). */
+  termLineHeight: number;
+  termCursorBlink: boolean;
+  /** Traço mais grosso (peso 500), como o font-thicken do Ghostty. */
+  termThicken: boolean;
 }
 
 export interface PrEvents {
@@ -73,7 +80,17 @@ export const DEFAULTS: Settings = {
     sound: true,
     mutedGroups: [],
   },
-  ui: { showCodex: true, theme: "preto", termFont: "ubuntu", termFontSize: 15 },
+  ui: {
+    showCodex: true,
+    theme: "preto",
+    termFont: navigator.userAgent.includes("Mac") ? "menlo" : "ubuntu",
+    termFontCustom: "",
+    termShell: "",
+    termFontSize: 15,
+    termLineHeight: 1.1,
+    termCursorBlink: true,
+    termThicken: false,
+  },
   onboarding: { done: false },
   prs: {
     enabled: true,
@@ -168,6 +185,24 @@ export function openSettings(groups: Group[], onClose: () => void, onChange: () 
           ).join("")}</select></label>
         <label><span class="label">Tamanho</span>
           <input type="number" min="9" max="28" step="1" data-key="ui:termFontSize" value="${ui.termFontSize}" /></label>
+      </div>
+      <div class="field" id="font-custom" ${ui.termFont === "custom" ? "" : "hidden"}>
+        <label><span class="label">Nome da fonte</span>
+          <input type="text" data-key="ui:termFontCustom" value="${esc(ui.termFontCustom)}" placeholder="ex.: Fira Code, Hack Nerd Font" spellcheck="false" /></label>
+        <p class="hint">A fonte precisa estar instalada no sistema. Se não existir, o terminal usa a fonte padrão.</p>
+      </div>
+      ${api.native ? `<div class="field">
+        <label><span class="label">Shell dos terminais</span>
+          <select data-key="ui:termShell" id="term-shell"><option value="">Padrão do sistema</option></select></label>
+        <p class="hint">Vale para os terminais novos. Os abertos continuam no shell em que nasceram.</p>
+      </div>` : ""}
+      <div class="field two">
+        <label><span class="label">Altura da linha</span>
+          <input type="number" min="1" max="2" step="0.01" data-key="ui:termLineHeight" value="${ui.termLineHeight}" /></label>
+      </div>
+      <div class="group-box">
+        ${toggle("ui:termThicken", "Traço mais grosso", "Letras um pouco mais pesadas, como o font-thicken do Ghostty.", ui.termThicken)}
+        ${toggle("ui:termCursorBlink", "Cursor piscando", "Desligado, o cursor fica fixo.", ui.termCursorBlink)}
       </div>
       ${api.native ? `<div class="field"><div class="label">Primeiros passos</div>
         <p class="hint" style="margin:0 0 8px">Ferramentas, conta, grupos, GitHub, navegador, celular e avisos, um passo de cada vez.</p>
@@ -289,8 +324,15 @@ export function openSettings(groups: Group[], onClose: () => void, onChange: () 
       n.longCmdSecs = Math.max(5, Number(el.value) || DEFAULTS.notify.longCmdSecs);
     } else if (key === "ui:termFontSize") {
       ui.termFontSize = Math.min(28, Math.max(9, Number(el.value) || DEFAULTS.ui.termFontSize));
+    } else if (key === "ui:termLineHeight") {
+      ui.termLineHeight = Math.min(2, Math.max(1, Number(el.value) || DEFAULTS.ui.termLineHeight));
     } else if (key === "ui:termFont") {
       ui.termFont = el.value;
+      m.querySelector<HTMLElement>("#font-custom")?.toggleAttribute("hidden", el.value !== "custom");
+    } else if (key === "ui:termFontCustom") {
+      ui.termFontCustom = el.value.trim();
+    } else if (key === "ui:termShell") {
+      ui.termShell = el.value;
     } else if (key === "prs:orgs" || key === "prs:logins") {
       const list = el.value.split(",").map((x) => x.trim()).filter(Boolean);
       if (key === "prs:orgs") settings.prs.orgs = list;
@@ -319,6 +361,7 @@ export function openSettings(groups: Group[], onClose: () => void, onChange: () 
       pararNavegador();
       body.innerHTML = pages()[tab];
       if (tab === "browser") void loadNavegador(m);
+      if (tab === "look") void loadShells(m);
       if (tab === "remote") void loadRemote(m);
       if (tab === "notify") void loadPushDevices(m);
       if (tab === "prs") void loadGhUser(m);
@@ -385,6 +428,7 @@ export function openSettings(groups: Group[], onClose: () => void, onChange: () 
   if (lastTab === "notify") void loadPushDevices(m);
   if (lastTab === "prs") void loadGhUser(m);
   if (lastTab === "browser") void loadNavegador(m);
+  if (lastTab === "look") void loadShells(m);
   m.focus();
 }
 
@@ -420,6 +464,17 @@ async function pushDeviceAction(m: HTMLElement, act: string, endpoint: string) {
 }
 
 /** "Conectado como @login" (conta do `gh`) nas configurações de PRs. */
+async function loadShells(m: HTMLElement) {
+  const sel = m.querySelector<HTMLSelectElement>("#term-shell");
+  if (!sel || !api.shellsList) return;
+  const list = await api.shellsList().catch(() => [] as string[]);
+  const cur = settings.ui.termShell;
+  const opts = cur && !list.includes(cur) ? [...list, cur] : list;
+  sel.innerHTML = `<option value="">Padrão do sistema</option>${opts
+    .map((s) => `<option value="${esc(s)}" ${s === cur ? "selected" : ""}>${esc(s.split("/").pop() ?? s)} (${esc(s)})</option>`)
+    .join("")}`;
+}
+
 async function loadGhUser(m: HTMLElement) {
   const who = await api.prsWhoami().catch(() => null);
   const el = m.querySelector("#gh-who");

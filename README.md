@@ -11,6 +11,10 @@
 </p>
 
 <p align="center">
+  <b>Português</b> · <a href="README.en.md">English</a>
+</p>
+
+<p align="center">
   <img src="docs/media/desktop-tour.gif" width="900" alt="O Coliseu no desktop: grupos na lateral com o estado de cada sessão, um terminal com o Claude trabalhando, uma sessão aberta como chat e outra esperando uma permissão">
 </p>
 
@@ -29,7 +33,7 @@ servidor na nuvem: ele lê os arquivos que o Claude Code já grava e deixa as se
 
 **Organização**
 - Grupos por empresa ou projeto, cada um com suas abas e telas lado a lado.
-- Cada terminal é um shell de verdade (PTY real, seu shell de login, suas permissões).
+- Cada terminal é um shell de verdade (PTY real, seu shell de login ou outro escolhido nas configurações, suas permissões).
 - As sessões rodam num tmux próprio: fechou o app, ele travou ou foi atualizado, ao abrir está tudo lá.
 - Depois de reiniciar o PC, os terminais voltam com o histórico e o Claude é retomado com `claude --resume`.
 
@@ -46,6 +50,7 @@ servidor na nuvem: ele lê os arquivos que o Claude Code já grava e deixa as se
 
 **Contas do Claude**
 - Várias contas: troque a conta global num clique ou fixe uma conta por terminal.
+- Contas por projeto: associe uma conta a grupos e os terminais novos deles usam essa conta. Pastas `~/.claude-*` com login (como um alias `CLAUDE_CONFIG_DIR=~/.claude-empresa claude`) viram contas com config, plugins e memória próprios.
 - Uso de 5 horas e de 7 dias de cada conta à vista, com a conta ativa destacada.
 - Uso da conta do Codex também aparece.
 
@@ -96,8 +101,8 @@ servidor na nuvem: ele lê os arquivos que o Claude Code já grava e deixa as se
 
 ## Requisitos
 
-- **Linux** (testado no Ubuntu com X11). macOS e Windows ainda não são suportados.
-- **tmux**.
+- **Linux** (testado no Ubuntu com X11) ou **macOS** 12+ (Apple Silicon e Intel). Windows ainda não é suportado.
+- **tmux** (no Mac: `brew install tmux`).
 - **Rust** (via [rustup](https://rustup.rs)) e as dependências de sistema do Tauri 2.
 - **Node.js** 20+ e **pnpm**.
 - **Claude Code** e/ou **Codex** instalados (é o que o Coliseu organiza).
@@ -108,7 +113,7 @@ Opcionais:
 |---|---|
 | Modo chat | Node.js no `PATH` do shell de login (o chat roda o Claude Agent SDK num processo auxiliar) |
 | Painel de PRs | [GitHub CLI](https://cli.github.com) (`gh`) autenticado |
-| Clicar na notificação e o app vir para a frente (X11) | `xdotool` |
+| Clicar na notificação e o app vir para a frente (Linux/X11) | `xdotool` |
 | Ditado no PC | `arecord` (alsa-utils) ou SoX, e login no Claude Code com uma conta Claude.ai |
 | Usar pelo celular | [Tailscale](https://tailscale.com) no PC e no celular |
 
@@ -144,6 +149,9 @@ pnpm --dir sidecar install     # modo chat
 pnpm tauri build
 ```
 
+No Mac, troque o passo 1 por `xcode-select --install && brew install tmux` e compile só o app
+com `pnpm tauri build --bundles app` (sai em `src-tauri/target/release/bundle/macos/Coliseu.app`).
+
 O build gera o executável em `src-tauri/target/release/coliseu` e os pacotes `.deb` e
 `.AppImage` em `src-tauri/target/release/bundle/`. Para instalar pelo pacote:
 
@@ -178,7 +186,7 @@ qualquer momento nas configurações (os celulares conectados precisam do link n
 
 | Atalho | Ação |
 |---|---|
-| `Ctrl+Shift+T` | Novo terminal no grupo atual |
+| `Ctrl+Shift+T` / `Cmd+T` (macOS) | Novo terminal no grupo atual, na pasta do terminal ativo |
 | `Ctrl+Shift+D` | Dividir lado a lado |
 | `Ctrl+Shift+E` | Dividir em cima/baixo |
 | `Ctrl+Shift+W` | Fechar o terminal |
@@ -186,6 +194,7 @@ qualquer momento nas configurações (os celulares conectados precisam do link n
 | `Ctrl+Shift+F` | Buscar no terminal |
 | `Ctrl+Shift+C` / `Ctrl+Shift+V` | Copiar / colar |
 | `Ctrl+Shift+P` | Pull requests ⇄ terminais |
+| `Ctrl+Shift+B` / `Cmd+B` (macOS) | Abrir / fechar o painel de arquivos |
 | `Ctrl+PageUp` / `Ctrl+PageDown` | Aba anterior / próxima |
 | `Alt+1` … `Alt+9` | Ir para o grupo 1…9 |
 | `Alt+←` `Alt+→` | Painel anterior / próximo |
@@ -214,6 +223,12 @@ e ao `~/.claude/keybindings.json`, no contexto `Chat`:
 Em **Contas** (rodapé da lateral) você adiciona contas pelo login oficial da Anthropic, dá um
 apelido a cada uma e escolhe a ativa. "Usar" troca a conta global: vale para todo `claude` novo,
 dentro e fora do Coliseu. Com o botão direito num terminal, você fixa uma conta só para ele.
+
+Em **Projetos**, no cartão de cada conta, você associa a conta a grupos: os terminais novos
+desses grupos usam essa conta, e os outros continuam na global. No **Editar grupo** dá para
+limitar quais contas o grupo aceita. Uma pasta `~/.claude-*` com login vira conta sozinha; os
+terminais dela rodam com `CLAUDE_CONFIG_DIR` apontando para a pasta, igual ao seu alias. Essas
+contas não viram a global, para não trocar o login do `claude` puro.
 
 ## Como funciona
 
@@ -253,6 +268,9 @@ Especificações detalhadas em [`docs/`](docs/): [modo chat](docs/CHAT_SPEC.md),
 | `~/.local/share/coliseu/push/` | Chaves VAPID e celulares inscritos nas notificações |
 | `~/.local/share/coliseu/models.json` | Janela de contexto aprendida de cada modelo |
 
+No macOS, `~/.config/coliseu` e `~/.local/share/coliseu` ficam juntos em
+`~/Library/Application Support/coliseu`, e as credenciais das contas vão para o Keychain.
+
 O Coliseu não envia nada para fora da sua máquina, exceto as chamadas que você mesmo faria:
 login e consulta de uso das contas da Anthropic, a API do GitHub (pelo `gh`) e as
 notificações push para o seu celular.
@@ -289,7 +307,8 @@ docs/             especificações e mídia do README
 
 ## Limitações conhecidas
 
-- Só Linux por enquanto.
+- Linux e macOS; Windows ainda não.
+- Gravar etapas só funciona no Linux com X11.
 - O modo chat funciona só com o Claude; o Codex aparece com estado e uso da conta, mas no terminal.
 - O botão de ditado no PC depende do `/voice` do Claude Code e só aparece no app do PC.
 - Trazer a janela para a frente ao clicar numa notificação usa o `xdotool` (X11); fora do X11, depende do ambiente gráfico.

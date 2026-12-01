@@ -85,8 +85,7 @@ pub(crate) fn agent_args(kind: &str, pid: u32) -> Vec<String> {
     if pid == 0 {
         return vec![];
     }
-    let Ok(raw) = fs::read(format!("/proc/{pid}/cmdline")) else { return vec![] };
-    let argv: Vec<String> = raw.split(|b| *b == 0).filter(|a| !a.is_empty()).map(|a| String::from_utf8_lossy(a).into_owned()).collect();
+    let argv = crate::procinfo::cmdline(pid);
     let mut out = vec![];
     let mut i = 1;
     while i < argv.len() {

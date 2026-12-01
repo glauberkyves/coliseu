@@ -70,10 +70,39 @@ fn run(args: &[&str]) -> anyhow::Result<String> {
 }
 
 /// Escreve a config e, se o servidor já estiver rodando, recarrega.
-pub fn init() {
-    let _ = std::fs::write(conf_path(), CONF);
-    let conf = conf_path().to_string_lossy().into_owned();
-    let _ = run(&["source-file", &conf]);
+pub fn init(shell: &str) {
+    let mut conf = CONF.to_owned();
+    if let Some(s) = valid_shell(shell) {
+        conf.push_str(&format!("set -g default-shell \"{s}\"\n"));
+    }
+    let _ = std::fs::write(conf_path(), conf);
+    let path = conf_path().to_string_lossy().into_owned();
+    let _ = run(&["source-file", &path]);
+    set_shell(shell);
+}
+
+pub fn shells() -> Vec<String> {
+    let list = std::fs::read_to_string("/etc/shells").unwrap_or_default();
+    let mut v: Vec<String> = list
+        .lines()
+        .map(str::trim)
+        .filter(|l| l.starts_with('/') && std::path::Path::new(l).is_file())
+        .map(str::to_owned)
+        .collect();
+    v.dedup();
+    v
+}
+
+fn valid_shell(shell: &str) -> Option<&str> {
+    (!shell.is_empty() && shells().iter().any(|s| s == shell)).then_some(shell)
+}
+
+pub fn set_shell(shell: &str) {
+    let user = std::env::var("SHELL").unwrap_or_default();
+    let _ = match valid_shell(shell).or(valid_shell(&user)) {
+        Some(s) => run(&["set", "-g", "default-shell", s]),
+        None => run(&["set", "-gu", "default-shell"]),
+    };
 }
 
 pub fn session_name(term_id: &str) -> String {
@@ -163,6 +192,13 @@ pub struct PaneInfo {
 }
 
 /// Status de todas as sessões: comando em foreground, cwd atual, pid do shell, título.
+/// O instalador nativo do Claude Code grava o binário como `versions/<versão>`;
+/// no Linux o processo se renomeia para `claude`, no macOS o tmux mostra a versão.
+fn display_command(raw: &str) -> String {
+    let version = raw.split('.').count() >= 3 && raw.split('.').all(|p| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit()));
+    if version { "claude".into() } else { raw.to_owned() }
+}
+
 pub fn panes() -> HashMap<String, PaneInfo> {
     let fmt = "#{session_name}\t#{pane_current_command}\t#{pane_current_path}\t#{pane_pid}\t#{pane_title}";
     run(&["list-panes", "-a", "-F", fmt])
@@ -176,7 +212,7 @@ pub fn panes() -> HashMap<String, PaneInfo> {
             Some((
                 f[0].to_owned(),
                 PaneInfo {
-                    command: f[1].to_owned(),
+                    command: display_command(f[1]),
                     path: f[2].to_owned(),
                     pid: f[3].parse().unwrap_or(0),
                     title: f[4].to_owned(),
@@ -184,4 +220,22 @@ pub fn panes() -> HashMap<String, PaneInfo> {
             ))
         })
         .collect()
+}
+
+#[cfg(test)]
+mod command_tests {
+    use super::display_command;
+
+    #[test]
+    fn versioned_claude_binary_shows_as_claude() {
+        assert_eq!(display_command("2.1.312"), "claude");
+        assert_eq!(display_command("10.0.1"), "claude");
+    }
+
+    #[test]
+    fn other_commands_unchanged() {
+        for c in ["zsh", "node", "codex", "vim", "1.2", "python3.12", "2.1.x", "..", "2..1"] {
+            assert_eq!(display_command(c), c);
+        }
+    }
 }

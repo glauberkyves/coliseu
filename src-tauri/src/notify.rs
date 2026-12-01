@@ -8,7 +8,17 @@ use tauri::AppHandle;
 use tauri::{Emitter, Manager};
 
 #[cfg(target_os = "macos")]
-pub fn send(_app: AppHandle, title: String, body: String, _term_id: Option<String>, sound: bool) {
+fn sender_bundle(app: &AppHandle) -> String {
+    let bundled = std::env::current_exe().is_ok_and(|p| p.to_string_lossy().contains(".app/Contents/MacOS/"));
+    if bundled { app.config().identifier.clone() } else { "com.apple.Terminal".into() }
+}
+
+#[cfg(target_os = "macos")]
+pub fn send(app: AppHandle, title: String, body: String, _term_id: Option<String>, sound: bool) {
+    static SENDER: std::sync::Once = std::sync::Once::new();
+    SENDER.call_once(|| {
+        let _ = notify_rust::set_application(&sender_bundle(&app));
+    });
     std::thread::spawn(move || {
         let mut n = Notification::new();
         n.summary(&title).body(&body);

@@ -71,29 +71,12 @@ struct MetaFile {
 /// Subagent "não concluído" sem atividade há mais que isso é considerado morto.
 const STALE: Duration = Duration::from_secs(15 * 60);
 
-pub(crate) fn claude_home() -> PathBuf {
-    crate::config::home().join(".claude")
+pub(crate) fn claude_homes() -> Vec<PathBuf> {
+    crate::accounts::claude_homes()
 }
 
 fn ms(t: SystemTime) -> u64 {
     t.duration_since(UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)
-}
-
-/// pid → ppid de todos os processos.
-fn parent_map() -> HashMap<u32, u32> {
-    let mut m = HashMap::new();
-    let Ok(rd) = fs::read_dir("/proc") else { return m };
-    for e in rd.flatten() {
-        let Some(pid) = e.file_name().to_str().and_then(|s| s.parse::<u32>().ok()) else { continue };
-        let Ok(stat) = fs::read_to_string(e.path().join("stat")) else { continue };
-        // formato: pid (comm) state ppid ...  — comm pode ter espaços/parênteses
-        if let Some(rest) = stat.rfind(')').map(|i| &stat[i + 2..]) {
-            if let Some(ppid) = rest.split(' ').nth(1).and_then(|s| s.parse().ok()) {
-                m.insert(pid, ppid);
-            }
-        }
-    }
-    m
 }
 
 static SUBAGENT_DIRS: LazyLock<Mutex<HashMap<String, PathBuf>>> = LazyLock::new(Default::default);
@@ -102,7 +85,7 @@ fn subagent_dir(session_id: &str) -> Option<PathBuf> {
     if let Some(p) = SUBAGENT_DIRS.lock().get(session_id) {
         return Some(p.clone());
     }
-    for e in fs::read_dir(claude_home().join("projects")).ok()?.flatten() {
+    for e in claude_homes().into_iter().filter_map(|h| fs::read_dir(h.join("projects")).ok()).flatten().flatten() {
         let p = e.path().join(session_id).join("subagents");
         if p.is_dir() {
             SUBAGENT_DIRS.lock().insert(session_id.to_owned(), p.clone());
@@ -169,10 +152,13 @@ pub fn scan_panes(panes: &HashMap<String, crate::tmux::PaneInfo>) -> HashMap<Str
 /// Para cada sessão tmux (pela pid do shell do painel), a sessão Claude que roda dentro dela.
 pub fn scan(pane_pids: &HashMap<u32, String>) -> HashMap<String, ClaudeInfo> {
     let mut out: HashMap<String, ClaudeInfo> = HashMap::new();
-    let Ok(rd) = fs::read_dir(claude_home().join("sessions")) else { return out };
-    let parents = parent_map();
+    let sessions: Vec<_> = claude_homes().into_iter().filter_map(|h| fs::read_dir(h.join("sessions")).ok()).flatten().flatten().collect();
+    if sessions.is_empty() {
+        return out;
+    }
+    let parents = crate::procinfo::parent_map();
 
-    for e in rd.flatten() {
+    for e in sessions {
         let p = e.path();
         if p.extension().and_then(|x| x.to_str()) != Some("json") {
             continue;

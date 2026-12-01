@@ -14,9 +14,13 @@ export interface Look {
   theme: ITheme;
   fontFamily: string;
   fontSize: number;
+  lineHeight: number;
+  cursorBlink: boolean;
+  fontWeight: "normal" | "500";
+  fontWeightBold: "bold" | "700";
 }
 
-let look: Look = { theme: {}, fontFamily: "monospace", fontSize: 15 };
+let look: Look = { theme: {}, fontFamily: "monospace", fontSize: 15, lineHeight: 1.1, cursorBlink: true, fontWeight: "normal", fontWeightBold: "bold" };
 
 /** Transforma o que o usuário digita (ex.: Ctrl "travado" da barra de teclas do celular). */
 let inputFilter: (d: string) => string = (d) => d;
@@ -32,6 +36,10 @@ export function setLook(next: Look) {
     p.term.options.theme = look.theme;
     p.term.options.fontFamily = look.fontFamily;
     p.term.options.fontSize = look.fontSize;
+    p.term.options.lineHeight = look.lineHeight;
+    p.term.options.cursorBlink = look.cursorBlink;
+    p.term.options.fontWeight = look.fontWeight;
+    p.term.options.fontWeightBold = look.fontWeightBold;
     p.fitNow();
   }
 }
@@ -63,6 +71,7 @@ export class Pane {
   private attached = false;
   private resizeTimer = 0;
   private ro: ResizeObserver;
+  private claimed = false;
 
   constructor(readonly id: string, private onKey: KeyHandler, onFocus: () => void) {
     this.el = document.createElement("div");
@@ -72,9 +81,11 @@ export class Pane {
     this.term = new XTerm({
       fontFamily: look.fontFamily,
       fontSize: look.fontSize,
-      lineHeight: 1.1,
+      lineHeight: look.lineHeight,
+      fontWeight: look.fontWeight,
+      fontWeightBold: look.fontWeightBold,
       scrollback: 50000,
-      cursorBlink: true,
+      cursorBlink: look.cursorBlink,
       allowProposedApi: true,
       macOptionIsMeta: true,
       theme: look.theme,
@@ -298,6 +309,7 @@ export class Pane {
 
   markDetached() {
     this.attached = false;
+    this.claimed = false;
   }
 
   private scheduleFit() {
@@ -316,7 +328,7 @@ export class Pane {
     if (this.term.cols !== cols || this.term.rows !== rows || !this.attached) {
       api.termResize(this.id, this.term.cols, this.term.rows);
       // Janela em tamanho "manual" (ver claim): reafirma o tamanho após redimensionar.
-      if (this.el.contains(document.activeElement)) setTimeout(() => this.claim(), 60);
+      if (this.claimed || this.el.contains(document.activeElement)) setTimeout(() => this.claim(), 60);
     }
   }
 
@@ -326,7 +338,9 @@ export class Pane {
 
   /** Este aparelho assume o terminal (janela tmux = tamanho deste xterm). */
   claim() {
-    if (this.term.cols && this.term.rows) api.termClaim(this.id, this.term.cols, this.term.rows);
+    if (!this.term.cols || !this.term.rows) return;
+    this.claimed = true;
+    api.termClaim(this.id, this.term.cols, this.term.rows);
   }
 
   /**

@@ -6,10 +6,13 @@ mod config;
 mod context;
 mod files;
 mod gravacao;
+mod grok;
 mod notify;
 mod navegador;
 mod onboard;
 mod update;
+mod platform;
+mod procinfo;
 mod prs;
 mod pty;
 mod push;
@@ -70,7 +73,7 @@ fn reconcile(cfg: &mut Config) {
         if !snapshot::has_snapshot(&t.id) || accounts::set_term_account(&t.id, t.account.as_deref()).is_err() {
             continue;
         }
-        let env = [(accounts::ENV_VAR.to_owned(), accounts::term_link_path(&t.id).to_string_lossy().into_owned())];
+        let env = accounts::term_env(&t.id);
         snapshot::restore(&t.id, &t.cwd, &env);
     }
     let live = tmux::list_sessions();
@@ -145,13 +148,10 @@ fn term_create(
     let group = cfg.groups.iter().find(|g| g.id == group_id).ok_or("grupo não encontrado")?.clone();
     let cwd = config::resolve_cwd(cwd.as_deref().unwrap_or(&group.cwd));
     let id = uuid::Uuid::new_v4().simple().to_string()[..10].to_owned();
-    // Conta: explícita > padrão do grupo > global.
-    let account = account.or(group.account.clone()).filter(|a| !a.is_empty());
+    // Conta: explícita > padrão do grupo > global (ou a primeira liberada no grupo).
+    let account = group_account(&group, account.or(group.account.clone()))?;
     accounts::set_term_account(&id, account.as_deref()).map_err(err)?;
-    let env = [(
-        accounts::ENV_VAR.to_owned(),
-        accounts::term_link_path(&id).to_string_lossy().into_owned(),
-    )];
+    let env = accounts::term_env(&id);
     tmux::new_session(&tmux::session_name(&id), &cwd, &env, None).map_err(err)?;
     let n = cfg.terminals.iter().filter(|t| t.group_id == group_id).count() + 1;
     let term = Terminal {
@@ -283,7 +283,7 @@ fn account_alias(id: String, alias: Option<String>) -> Res<AccountsState> {
 async fn account_usage(st: State<'_, AppState>, id: String, force: Option<bool>) -> Result<accounts::Usage, String> {
     // Só renova token de conta que nenhum processo usa: não ativa e não fixada em terminal.
     let pinned = st.cfg.lock().terminals.iter().any(|t| t.account.as_deref() == Some(&id));
-    let may_refresh = accounts::active_id().as_deref() != Some(&id) && !pinned;
+    let may_refresh = accounts::active_id().as_deref() != Some(&id) && !pinned && accounts::config_dir_of(&id).is_none();
     Ok(accounts::usage(&id, may_refresh, force.unwrap_or(false)).await)
 }
 
@@ -306,19 +306,43 @@ fn account_remove(st: State<AppState>, id: String) -> Res<AccountsState> {
         t.account = None;
         let _ = accounts::set_term_account(&t.id, None);
     }
-    for g in cfg.groups.iter_mut().filter(|g| g.account.as_deref() == Some(&id)) {
-        g.account = None;
+    for g in cfg.groups.iter_mut() {
+        if g.account.as_deref() == Some(&id) {
+            g.account = None;
+        }
+        g.accounts.retain(|a| a != &id);
     }
     persist(&cfg);
     drop(cfg);
     Ok(accounts_list())
 }
 
+fn group_account(group: &config::Group, account: Option<String>) -> Res<Option<String>> {
+    let account = account.filter(|a| !a.is_empty());
+    if group.accounts.is_empty() {
+        return Ok(account);
+    }
+    match account {
+        Some(a) if group.accounts.contains(&a) => Ok(Some(a)),
+        Some(_) => Err("essa conta não está liberada neste grupo".into()),
+        None => Ok(group.accounts.first().cloned()),
+    }
+}
+
+fn config_dir_for(account: Option<&str>) -> Option<std::path::PathBuf> {
+    account.and_then(accounts::config_dir_of)
+}
+
 #[tauri::command]
 fn term_set_account(st: State<AppState>, id: String, account: Option<String>) -> Res<Config> {
-    let account = account.filter(|a| !a.is_empty());
-    accounts::set_term_account(&id, account.as_deref()).map_err(err)?;
     let mut cfg = st.cfg.lock();
+    let t = cfg.terminals.iter().find(|t| t.id == id).ok_or("terminal não encontrado")?.clone();
+    let group = cfg.groups.iter().find(|g| g.id == t.group_id).ok_or("grupo não encontrado")?;
+    let account = group_account(group, account)?;
+    if config_dir_for(t.account.as_deref()) != config_dir_for(account.as_deref()) {
+        return Err("essa conta usa outra pasta do Claude: abra um terminal novo com ela".into());
+    }
+    accounts::set_term_account(&id, account.as_deref()).map_err(err)?;
     if let Some(t) = cfg.terminals.iter_mut().find(|t| t.id == id) {
         t.account = account;
     }
@@ -329,6 +353,28 @@ fn term_set_account(st: State<AppState>, id: String, account: Option<String>) ->
 #[tauri::command]
 async fn codex_account(force: Option<bool>) -> codex::CodexAccount {
     codex::account_live(force.unwrap_or(false)).await
+}
+
+#[tauri::command]
+async fn grok_accounts(force: Option<bool>) -> Vec<grok::GrokAccount> {
+    grok::list(force.unwrap_or(false)).await
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct GrokAdd {
+    home: String,
+    installed: bool,
+}
+
+#[tauri::command]
+fn grok_add() -> Res<GrokAdd> {
+    Ok(GrokAdd { home: grok::add().map_err(err)?, installed: grok::installed() })
+}
+
+#[tauri::command]
+fn grok_remove(id: String) -> Res<()> {
+    grok::remove(&id).map_err(err)
 }
 
 #[tauri::command]
@@ -464,6 +510,44 @@ fn voice_set(on: bool) -> Res<()> {
     onboard::voice_set(on).map_err(err)
 }
 
+/// Arquivos soltos no app (arrastar e soltar). O que vem de pasta temporária
+/// (miniatura do print do macOS, arrastar de outro app) é copiado para o cache,
+/// porque o original some logo depois e o Claude ainda vai ler o arquivo.
+#[tauri::command]
+fn drop_files(paths: Vec<String>) -> Vec<String> {
+    let tmp = std::env::temp_dir();
+    let tmp = tmp.canonicalize().unwrap_or(tmp);
+    let dir = dirs::cache_dir()
+        .unwrap_or_else(std::env::temp_dir)
+        .join("coliseu")
+        .join("drops");
+    paths
+        .into_iter()
+        .map(|p| {
+            let src = std::path::Path::new(&p);
+            let real = src.canonicalize().unwrap_or_else(|_| src.to_path_buf());
+            let temporary = real.starts_with(&tmp)
+                || p.contains("/TemporaryItems/")
+                || p.contains("NSIRD_screencaptureui");
+            if !temporary || !real.is_file() {
+                return p;
+            }
+            let name = real.file_name().and_then(|n| n.to_str()).unwrap_or("arquivo");
+            // Sem espaços nem caracteres especiais: o caminho vai colado no terminal.
+            let safe: String = name
+                .chars()
+                .map(|c| if c.is_ascii_alphanumeric() || c == '.' || c == '-' || c == '_' { c } else { '-' })
+                .collect();
+            let id = uuid::Uuid::new_v4().simple().to_string();
+            let dest = dir.join(format!("{}-{}", &id[..8], safe));
+            match std::fs::create_dir_all(&dir).and_then(|_| std::fs::copy(&real, &dest)) {
+                Ok(_) => dest.to_string_lossy().into_owned(),
+                Err(_) => p,
+            }
+        })
+        .collect()
+}
+
 #[tauri::command]
 fn remote_status(st: State<AppState>) -> remote::RemoteStatus {
     remote::status(&st.cfg.lock().remote)
@@ -545,8 +629,20 @@ fn chat_states() -> Vec<chat::ChatState> {
 #[tauri::command]
 fn settings_save(st: State<AppState>, settings: serde_json::Value) {
     let mut cfg = st.cfg.lock();
+    if term_shell(&cfg.settings) != term_shell(&settings) {
+        tmux::set_shell(&term_shell(&settings));
+    }
     cfg.settings = settings;
     persist(&cfg);
+}
+
+fn term_shell(settings: &serde_json::Value) -> String {
+    settings["ui"]["termShell"].as_str().unwrap_or_default().to_owned()
+}
+
+#[tauri::command]
+fn shells_list() -> Vec<String> {
+    tmux::shells()
 }
 
 #[tauri::command]
@@ -630,14 +726,17 @@ async fn terms_status() -> HashMap<String, TermStatus> {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tmux::init();
+    platform::ensure_utf8_locale();
+    platform::adopt_login_path();
+    let cfg = config::load();
+    tmux::init(&term_shell(&cfg.settings));
     accounts::init();
     // Mantém ~/.claude/.credentials.json e o perfil ativo sincronizados.
     std::thread::spawn(|| loop {
         std::thread::sleep(std::time::Duration::from_secs(20));
         accounts::sync_mirror();
     });
-    let state = AppState { cfg: Arc::new(Mutex::new(config::load())), ..Default::default() };
+    let state = AppState { cfg: Arc::new(Mutex::new(cfg)), ..Default::default() };
     // Snapshots para restaurar após reboot (só grava terminais com atividade).
     let snap_cfg = state.cfg.clone();
     std::thread::spawn(move || loop {
@@ -700,6 +799,7 @@ pub fn run() {
             term_update,
             layout_save,
             settings_save,
+            shells_list,
             accounts_list,
             account_switch,
             account_alias,
@@ -709,6 +809,9 @@ pub fn run() {
             account_login_finish,
             account_remove,
             codex_account,
+            grok_accounts,
+            grok_add,
+            grok_remove,
             prs_get,
             prs_whoami,
             state_version,
@@ -752,6 +855,7 @@ pub fn run() {
             gravacao_estado,
             update_run,
             update_restart,
+            drop_files,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
