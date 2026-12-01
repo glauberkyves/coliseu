@@ -1,5 +1,5 @@
 import "./styles.css";
-import { api, type Config, type FileDrop, type Group, type TermStatus } from "./transport";
+import { api, type Account, type Config, type FileDrop, type Group, type TermStatus } from "./transport";
 import { Pane, setInputFilter, setLook } from "./pane";
 import { ChatView } from "./chat";
 import type { ChatState } from "./transport";
@@ -12,7 +12,7 @@ import "@fontsource/jetbrains-mono/700.css";
 import { loadSettings, openSettings, settings } from "./settings";
 import { openOnboarding, setupTerms, shouldOnboard } from "./onboarding";
 import { initUpdates } from "./update";
-import { accountById, accounts, initAccounts, rerenderFooter, setCommandOpener, setUsageListener, shortName } from "./accounts";
+import { accountById, accounts, initAccounts, rerenderFooter, setCommandOpener, setProjects, setUsageListener, shortName } from "./accounts";
 import { bindPrsView, initPrs, prsConfigChanged, prsEnabled, render as renderPrs, totalCount, waitingCount } from "./prs";
 import type { Terminal } from "./transport";
 import { contextLevel, esc, fmtTokens, SHELLS, WAITING_LABEL } from "./labels";
@@ -258,10 +258,17 @@ async function editGroup(g?: Group) {
     { key: "cwd", label: "Pasta", value: g?.cwd ?? "~/", type: "folder" },
     { key: "color", label: "Cor", value: g?.color ?? "#a855f7", type: "color" },
     {
+      key: "accounts",
+      label: "Contas liberadas neste grupo (nenhuma marcada: todas)",
+      value: (g?.accounts ?? []).join(","),
+      type: "checks",
+      options: accounts.map(accountOption),
+    },
+    {
       key: "account",
       label: "Conta padrão dos novos terminais",
       value: g?.account ?? "",
-      options: [["", "Seguir a conta global"], ...accounts.map((a): [string, string] => [a.id, `${shortName(a)} (${a.label})`])],
+      options: [["", "Seguir a conta global"], ...accounts.map(accountOption)],
     },
   ], g ? "Remover grupo" : undefined);
   if (r === "extra" && g) {
@@ -275,12 +282,15 @@ async function editGroup(g?: Group) {
     return;
   }
   if (!r || typeof r === "string" || !r.name?.trim()) return;
+  const allowed = r.accounts ? r.accounts.split(",") : [];
+  if (r.account && allowed.length && !allowed.includes(r.account)) allowed.push(r.account);
   const next: Group = {
     id: g?.id ?? r.name.trim().toLowerCase().replace(/[^a-z0-9]+/g, "-") + "-" + uid().slice(0, 4),
     name: r.name.trim(),
     cwd: r.cwd.trim() || "~/",
     color: r.color,
     account: r.account || null,
+    accounts: allowed,
     folders: g?.folders ?? [],
   };
   cfg = await api.groupUpsert(next);
@@ -295,7 +305,7 @@ async function chooseTermAccount(tid: string) {
       key: "account",
       label: "Vale para o próximo claude aberto neste terminal",
       value: t.account ?? "",
-      options: [["", "Seguir a conta global"], ...accounts.map((a): [string, string] => [a.id, `${shortName(a)} (${a.label})`])],
+      options: termAccountOptions(cfg.groups.find((g) => g.id === t.groupId)),
     },
   ]);
   if (!r || r === "extra") return;
@@ -1160,6 +1170,18 @@ function render() {
 
 type Field = { key: string; label: string; value: string; type?: string; options?: [string, string][] };
 
+const accountOption = (a: Account): [string, string] => [a.id, `${shortName(a)} (${a.label})`];
+
+function groupAccounts(g?: Group): Account[] {
+  const allowed = g?.accounts ?? [];
+  return allowed.length ? accounts.filter((a) => allowed.includes(a.id)) : accounts;
+}
+
+function termAccountOptions(g?: Group): [string, string][] {
+  const opts = groupAccounts(g).map(accountOption);
+  return g?.accounts?.length ? opts : [["", "Seguir a conta global"], ...opts];
+}
+
 function normalizeHex(v: string): string | null {
   const m = /^#?([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(v.trim());
   if (!m) return null;
@@ -1174,7 +1196,11 @@ function formDialog(title: string, fields: Field[], extra?: string): Promise<Rec
       <div class="mhead"><h3>${esc(title)}</h3></div>
       ${fields
         .map((f) =>
-          f.options
+          f.type === "checks"
+            ? `<fieldset class="checks"><span class="label">${esc(f.label)}</span>${(f.options ?? [])
+                .map(([v, l]) => `<label><input type="checkbox" name="${f.key}" value="${esc(v)}" ${f.value.split(",").includes(v) ? "checked" : ""} /><span>${esc(l)}</span></label>`)
+                .join("")}</fieldset>`
+            : f.options
             ? `<label><span class="label">${esc(f.label)}</span><select name="${f.key}">${f.options
                 .map(([v, l]) => `<option value="${esc(v)}" ${v === f.value ? "selected" : ""}>${esc(l)}</option>`)
                 .join("")}</select></label>`
@@ -1223,7 +1249,10 @@ function formDialog(title: string, fields: Field[], extra?: string): Promise<Rec
         return;
       }
       form.querySelectorAll<HTMLInputElement>(".hex-input").forEach((i) => (i.value = normalizeHex(i.value)!));
-      done(Object.fromEntries(new FormData(form)) as Record<string, string>);
+      const data = new FormData(form);
+      const values = Object.fromEntries(data) as Record<string, string>;
+      fields.filter((f) => f.type === "checks").forEach((f) => (values[f.key] = data.getAll(f.key).join(",")));
+      done(values);
     };
     form.querySelector<HTMLElement>("[data-act=cancel]")!.onclick = () => done(null);
     form.querySelector<HTMLElement>("[data-act=extra]")?.addEventListener("click", () => done("extra"));
@@ -1711,6 +1740,22 @@ async function boot() {
   setCommandOpener((cmd, run) =>
     void newTerminal().then((id) => id && setTimeout(() => api.termInput(id, run ? `${cmd}\r` : cmd), 400)),
   );
+  setProjects({
+    groups: () => cfg.groups,
+    assign: async (accountId, groupIds) => {
+      for (const g of cfg.groups) {
+        const want = groupIds.includes(g.id);
+        if (want === (g.account === accountId)) continue;
+        const allowed = g.accounts ?? [];
+        cfg = await api.groupUpsert({
+          ...g,
+          account: want ? accountId : null,
+          accounts: want && allowed.length && !allowed.includes(accountId) ? [...allowed, accountId] : allowed,
+        });
+      }
+      render();
+    },
+  });
   void initAccounts(() => renderSidebar());
   $("#nav-prs").addEventListener("click", () => setView(view === "prs" ? "terms" : "prs"));
   bindPrsView((t) => api.clipboardWrite(t), () => setView("terms"), () => toggleDrawer(true));

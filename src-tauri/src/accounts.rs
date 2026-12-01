@@ -34,9 +34,13 @@ use std::{
 use crate::config::home;
 
 pub const ENV_VAR: &str = "CLAUDE_SECURESTORAGE_CONFIG_DIR";
+const CONFIG_DIR_VAR: &str = "CLAUDE_CONFIG_DIR";
 
 /// Variáveis de ambiente de conta para o terminal (ou chat) `term_id`.
 pub fn term_env(term_id: &str) -> Vec<(String, String)> {
+    if let Some(dir) = term_target(term_id).and_then(|id| config_dir_of(&id)) {
+        return vec![(CONFIG_DIR_VAR.to_owned(), dir.to_string_lossy().into_owned())];
+    }
     vec![(ENV_VAR.to_owned(), term_link_path(term_id).to_string_lossy().into_owned())]
 }
 const CLIENT_ID: &str = "9d1c250a-e61b-44d9-88ed-5944d1962f5e";
@@ -60,6 +64,8 @@ pub struct Profile {
     /// Bloco `oauthAccount` gravado em ~/.claude.json na troca (para /status mostrar o e-mail certo).
     #[serde(default)]
     pub oauth_account: Value,
+    #[serde(default)]
+    pub config_dir: Option<String>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default)]
@@ -258,6 +264,7 @@ fn profile_from_oauth(id: &str, oauth: &Value, creds: &Value) -> Profile {
         account_uuid: oauth["accountUuid"].as_str().map(str::to_owned),
         org_name: oauth["organizationName"].as_str().map(str::to_owned),
         oauth_account: oauth.clone(),
+        config_dir: None,
     }
 }
 
@@ -507,7 +514,7 @@ pub async fn login_finish(flow_id: &str, pasted: &str) -> anyhow::Result<Profile
 
     // Conta já existente? Atualiza as credenciais dela em vez de duplicar.
     let uuid = oauth["accountUuid"].as_str().map(str::to_owned);
-    let existing = list().into_iter().find(|p| p.account_uuid.is_some() && p.account_uuid == uuid);
+    let existing = list().into_iter().find(|p| p.config_dir.is_none() && p.account_uuid.is_some() && p.account_uuid == uuid);
     let mut prof = match existing {
         Some(p) => p,
         None => profile_from_oauth(&uuid::Uuid::new_v4().simple().to_string()[..12], &oauth, &creds),
@@ -553,15 +560,113 @@ pub fn remove(id: &str) -> anyhow::Result<()> {
     if id.is_empty() || id.contains('/') || id.contains("..") {
         anyhow::bail!("id inválido");
     }
+    if let Some(dir) = config_dir_of(id) {
+        let mut ignored = ignored_dirs();
+        ignored.push(dir.to_string_lossy().into_owned());
+        fs::write(base().join(IGNORED_DIRS), serde_json::to_vec(&ignored)?)?;
+    }
     fs::remove_dir_all(profile_dir(id))?;
     Ok(())
+}
+
+const IGNORED_DIRS: &str = "ignored-config-dirs.json";
+
+fn ignored_dirs() -> Vec<String> {
+    read_json(&base().join(IGNORED_DIRS)).and_then(|v| serde_json::from_value(v).ok()).unwrap_or_default()
+}
+
+pub fn config_dir_of(id: &str) -> Option<PathBuf> {
+    let p: Profile = serde_json::from_value(read_json(&profile_dir(id).join("profile.json"))?).ok()?;
+    p.config_dir.map(PathBuf::from)
+}
+
+pub fn claude_homes() -> Vec<PathBuf> {
+    let mut v = vec![home().join(".claude")];
+    for d in list().into_iter().filter_map(|p| p.config_dir.map(PathBuf::from)) {
+        if !v.contains(&d) {
+            v.push(d);
+        }
+    }
+    v
+}
+
+fn dir_creds(dir: &Path) -> Option<Value> {
+    if KEYCHAIN {
+        kc_read(&kc_service_for(dir))
+    } else {
+        read_json(&dir.join(CREDS))
+    }
+}
+
+fn write_dir_creds(dir: &Path, v: &Value) -> anyhow::Result<()> {
+    if KEYCHAIN {
+        kc_write(&kc_service_for(dir), v)
+    } else {
+        write_secret(&dir.join(CREDS), v)
+    }
+}
+
+fn dir_oauth(dir: &Path) -> Option<Value> {
+    let o = read_json(&dir.join(".claude.json"))?["oauthAccount"].clone();
+    o["accountUuid"].is_string().then_some(o)
+}
+
+fn import_dirs() {
+    let known: Vec<String> = list().into_iter().filter_map(|p| p.config_dir).collect();
+    let ignored = ignored_dirs();
+    for e in fs::read_dir(home()).into_iter().flatten().flatten() {
+        let name = e.file_name().to_string_lossy().into_owned();
+        let dir = e.path();
+        let path = dir.to_string_lossy().into_owned();
+        if !name.starts_with(".claude-") || !dir.is_dir() || known.contains(&path) || ignored.contains(&path) {
+            continue;
+        }
+        let (Some(oauth), Some(creds)) = (dir_oauth(&dir), dir_creds(&dir)) else { continue };
+        let id: String = name.trim_start_matches('.').chars().map(|c| if c.is_ascii_alphanumeric() || c == '-' { c } else { '-' }).collect();
+        if profile_dir(&id).exists() {
+            continue;
+        }
+        let mut prof = profile_from_oauth(&id, &oauth, &creds);
+        prof.alias = Some(id.clone());
+        prof.config_dir = Some(path);
+        if let Err(e) = save_profile(&prof, &creds) {
+            eprintln!("[coliseu] import da pasta {name} falhou: {e}");
+        }
+    }
+}
+
+fn sync_dirs() {
+    for mut prof in list().into_iter().filter(|p| p.config_dir.is_some()) {
+        let dir = PathBuf::from(prof.config_dir.clone().unwrap_or_default());
+        let pfile = profile_dir(&prof.id).join(CREDS);
+        let (Some(d), p) = (dir_creds(&dir), read_json(&pfile)) else { continue };
+        if let Some(oauth) = dir_oauth(&dir) {
+            let uuid = oauth["accountUuid"].as_str().map(str::to_owned);
+            if uuid != prof.account_uuid {
+                let fresh = profile_from_oauth(&prof.id, &oauth, &d);
+                prof = Profile { alias: prof.alias, config_dir: prof.config_dir, ..fresh };
+                let _ = save_profile(&prof, &d);
+                continue;
+            }
+        }
+        let r = match p {
+            Some(p) if p == d => Ok(()),
+            Some(p) if expires_at(&p) > expires_at(&d) => write_dir_creds(&dir, &p),
+            _ => write_secret(&pfile, &d),
+        };
+        if let Err(e) = r {
+            eprintln!("[coliseu] sync da pasta {} falhou: {e}", dir.display());
+        }
+    }
 }
 
 // ---------- Espelho ~/.claude ----------
 
 /// Mantém o espelho global, os itens dos terminais (macOS) e os perfis iguais.
 pub fn sync_mirror() {
+    import_dirs();
     sync_global();
+    sync_dirs();
     sync_terms();
 }
 
@@ -593,6 +698,9 @@ fn sync_global() {
 
 /// Troca a conta global.
 pub fn switch(id: &str) -> anyhow::Result<()> {
+    if config_dir_of(id).is_some() {
+        anyhow::bail!("essa conta tem pasta própria do Claude: escolha ela por grupo ou por terminal");
+    }
     let dir = profile_dir(id);
     let creds = read_json(&dir.join(CREDS)).ok_or_else(|| anyhow::anyhow!("credenciais do perfil não encontradas"))?;
     let prof: Profile = serde_json::from_value(read_json(&dir.join("profile.json")).unwrap_or_default())?;
@@ -621,6 +729,13 @@ pub fn set_term_account(term_id: &str, account: Option<&str>) -> anyhow::Result<
     };
     fs::create_dir_all(term_dir())?;
     relink(&target, &term_link_path(term_id))?;
+    if account.is_some_and(|id| config_dir_of(id).is_some()) {
+        if KEYCHAIN {
+            kc_delete(&kc_service_for(&term_link_path(term_id)));
+            TERM_SEEN.lock().remove(term_id);
+        }
+        return Ok(());
+    }
     if KEYCHAIN {
         // O item tem de existir antes de o claude abrir no terminal.
         let mut seen = TERM_SEEN.lock();
@@ -660,7 +775,7 @@ fn sync_terms() {
     let mut seen = TERM_SEEN.lock();
     for e in fs::read_dir(term_dir()).into_iter().flatten().flatten() {
         let tid = e.file_name().to_string_lossy().into_owned();
-        let Some(pid) = term_target(&tid) else { continue };
+        let Some(pid) = term_target(&tid).filter(|id| config_dir_of(id).is_none()) else { continue };
         let pfile = profile_dir(&pid).join(CREDS);
         let Some(p) = read_json(&pfile) else { continue };
         let svc = kc_service_for(&term_link_path(&tid));
@@ -681,7 +796,7 @@ fn sync_terms() {
 
 /// Grava as credenciais do perfil nos itens de todos os terminais dessa conta.
 fn force_terms(pid: &str) {
-    if !KEYCHAIN {
+    if !KEYCHAIN || config_dir_of(pid).is_some() {
         return;
     }
     let mut seen = TERM_SEEN.lock();

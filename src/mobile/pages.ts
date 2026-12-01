@@ -151,7 +151,7 @@ export function accountsTab(host: AppHost): AppTab {
     const id = t.closest<HTMLElement>("[data-acc]")?.dataset.acc;
     const a = accounts.find((x) => x.id === id);
     // A conta ativa não tem o que escolher: nada abre.
-    if (!a || a.id === activeId) return;
+    if (!a || a.id === activeId || a.configDir) return;
     const head = `${a.label}${a.orgName ? ` · ${a.orgName}` : ""}`;
     void sheet(head, [
       {

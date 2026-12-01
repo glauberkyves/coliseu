@@ -148,8 +148,8 @@ fn term_create(
     let group = cfg.groups.iter().find(|g| g.id == group_id).ok_or("grupo não encontrado")?.clone();
     let cwd = config::resolve_cwd(cwd.as_deref().unwrap_or(&group.cwd));
     let id = uuid::Uuid::new_v4().simple().to_string()[..10].to_owned();
-    // Conta: explícita > padrão do grupo > global.
-    let account = account.or(group.account.clone()).filter(|a| !a.is_empty());
+    // Conta: explícita > padrão do grupo > global (ou a primeira liberada no grupo).
+    let account = group_account(&group, account.or(group.account.clone()))?;
     accounts::set_term_account(&id, account.as_deref()).map_err(err)?;
     let env = accounts::term_env(&id);
     tmux::new_session(&tmux::session_name(&id), &cwd, &env, None).map_err(err)?;
@@ -283,7 +283,7 @@ fn account_alias(id: String, alias: Option<String>) -> Res<AccountsState> {
 async fn account_usage(st: State<'_, AppState>, id: String, force: Option<bool>) -> Result<accounts::Usage, String> {
     // Só renova token de conta que nenhum processo usa: não ativa e não fixada em terminal.
     let pinned = st.cfg.lock().terminals.iter().any(|t| t.account.as_deref() == Some(&id));
-    let may_refresh = accounts::active_id().as_deref() != Some(&id) && !pinned;
+    let may_refresh = accounts::active_id().as_deref() != Some(&id) && !pinned && accounts::config_dir_of(&id).is_none();
     Ok(accounts::usage(&id, may_refresh, force.unwrap_or(false)).await)
 }
 
@@ -306,19 +306,43 @@ fn account_remove(st: State<AppState>, id: String) -> Res<AccountsState> {
         t.account = None;
         let _ = accounts::set_term_account(&t.id, None);
     }
-    for g in cfg.groups.iter_mut().filter(|g| g.account.as_deref() == Some(&id)) {
-        g.account = None;
+    for g in cfg.groups.iter_mut() {
+        if g.account.as_deref() == Some(&id) {
+            g.account = None;
+        }
+        g.accounts.retain(|a| a != &id);
     }
     persist(&cfg);
     drop(cfg);
     Ok(accounts_list())
 }
 
+fn group_account(group: &config::Group, account: Option<String>) -> Res<Option<String>> {
+    let account = account.filter(|a| !a.is_empty());
+    if group.accounts.is_empty() {
+        return Ok(account);
+    }
+    match account {
+        Some(a) if group.accounts.contains(&a) => Ok(Some(a)),
+        Some(_) => Err("essa conta não está liberada neste grupo".into()),
+        None => Ok(group.accounts.first().cloned()),
+    }
+}
+
+fn config_dir_for(account: Option<&str>) -> Option<std::path::PathBuf> {
+    account.and_then(accounts::config_dir_of)
+}
+
 #[tauri::command]
 fn term_set_account(st: State<AppState>, id: String, account: Option<String>) -> Res<Config> {
-    let account = account.filter(|a| !a.is_empty());
-    accounts::set_term_account(&id, account.as_deref()).map_err(err)?;
     let mut cfg = st.cfg.lock();
+    let t = cfg.terminals.iter().find(|t| t.id == id).ok_or("terminal não encontrado")?.clone();
+    let group = cfg.groups.iter().find(|g| g.id == t.group_id).ok_or("grupo não encontrado")?;
+    let account = group_account(group, account)?;
+    if config_dir_for(t.account.as_deref()) != config_dir_for(account.as_deref()) {
+        return Err("essa conta usa outra pasta do Claude: abra um terminal novo com ela".into());
+    }
+    accounts::set_term_account(&id, account.as_deref()).map_err(err)?;
     if let Some(t) = cfg.terminals.iter_mut().find(|t| t.id == id) {
         t.account = account;
     }

@@ -104,9 +104,13 @@ fn lookup(session_id: &str, remember_miss: bool) -> Option<PathBuf> {
         Some(Err(at)) if remember_miss && at.elapsed() < std::time::Duration::from_secs(10) => return None,
         _ => {}
     }
-    let found = std::fs::read_dir(crate::agents::claude_home().join("projects"))
-        .ok()
-        .and_then(|rd| rd.flatten().map(|e| e.path().join(format!("{session_id}.jsonl"))).find(|p| p.is_file()));
+    let found = crate::agents::claude_homes()
+        .into_iter()
+        .filter_map(|h| std::fs::read_dir(h.join("projects")).ok())
+        .flatten()
+        .flatten()
+        .map(|e| e.path().join(format!("{session_id}.jsonl")))
+        .find(|p| p.is_file());
     let mut paths = PATHS.lock();
     if paths.len() > 500 {
         paths.clear(); // sessões antigas (/clear cria uma nova a cada vez)

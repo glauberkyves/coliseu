@@ -12,6 +12,8 @@ pub struct Group {
     #[serde(default)]
     pub account: Option<String>,
     #[serde(default)]
+    pub accounts: Vec<String>,
+    #[serde(default)]
     pub folders: Vec<String>,
 }
 
@@ -110,6 +112,7 @@ fn defaults() -> Config {
         color: color.into(),
         cwd: cwd.into(),
         account: None,
+        accounts: vec![],
         folders: vec![],
     };
     Config {

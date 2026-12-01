@@ -1,5 +1,5 @@
 // Contas do Claude: rodapé com uso da conta ativa + janela de contas.
-import { api, type Account, type CodexAccount, type GrokAccount, type Usage, type UsageWindow } from "./transport";
+import { api, type Account, type CodexAccount, type GrokAccount, type Group, type Usage, type UsageWindow } from "./transport";
 import { settings } from "./settings";
 import { claudeMark, grokMark, icon, openaiMark } from "./icons";
 import { esc } from "./labels";
@@ -9,6 +9,38 @@ export let activeId: string | null = null;
 const usage: Record<string, Usage> = {};
 
 export const shortName = (a?: Account) => (a ? a.alias || a.label.split("@")[0] : "—");
+const homeTilde = (p: string) => p.replace(/^\/(Users|home)\/[^/]+/, "~");
+
+type Projects = { groups: () => Group[]; assign: (accountId: string, groupIds: string[]) => Promise<void> };
+let projects: Projects | null = null;
+let projectsOpen: string | null = null;
+export const setProjects = (p: Projects) => (projects = p);
+
+function projectsBlock(a: Account, active: boolean) {
+  if (!projects) return "";
+  const groups = projects.groups();
+  const mine = groups.filter((g) => g.account === a.id);
+  const open = projectsOpen === a.id;
+  const chip = (g: Group) => `<span class="proj-chip"><span class="proj-dot" style="background:${esc(g.color)}"></span>${esc(g.name)}</span>`;
+  const empty = active ? "Todos os projetos sem conta própria" : a.configDir ? "Associe a um projeto para usar" : "Nenhum projeto";
+  const summary = mine.length ? mine.map(chip).join("") : `<span class="proj-empty">${empty}</span>`;
+  const pick = open
+    ? `<div class="proj-pick">${groups
+        .map((g) => {
+          const on = g.account === a.id;
+          const other = g.account && !on ? accountById(g.account) : undefined;
+          return `<button type="button" class="proj-pill ${on ? "on" : ""}" data-group="${esc(g.id)}" aria-pressed="${on}"${other ? ` title="Hoje este projeto usa ${esc(shortName(other))}"` : ""}>
+            <span class="proj-dot" style="background:${esc(g.color)}"></span><span>${esc(g.name)}</span>
+            ${on ? icon("check", 12) : other ? `<small>${esc(shortName(other))}</small>` : ""}</button>`;
+        })
+        .join("")}</div>
+      <p class="proj-hint">Os terminais novos desses projetos usam ${esc(shortName(a))}.</p>`
+    : "";
+  return `<div class="proj ${open ? "open" : ""}">
+    <div class="proj-row">${icon("folder", 13)}<span class="proj-label">${active ? "Global" : "Projetos"}</span>
+      <div class="proj-chips">${summary}</div>
+      <button class="btn sm" data-act="projects">${open ? "Concluir" : "Escolher"}</button></div>${pick}</div>`;
+}
 export const accountById = (id?: string | null) => accounts.find((a) => a.id === id);
 
 let onChange: () => void = () => {};
@@ -307,9 +339,14 @@ function renderModalBody() {
           </div>
           <button class="icon" data-act="alias" title="Apelido">${icon("pencil", 14)}</button>
           ${active ? "" : `<button class="icon" data-act="remove" title="Remover conta do Coliseu">${icon("trash", 14)}</button>`}
-          ${active ? `<span class="acc-active">${icon("check", 13)} Ativa</span>` : `<button class="btn sm" data-act="use">Usar</button>`}
+          ${active
+            ? `<span class="acc-active">${icon("check", 13)} Ativa</span>`
+            : a.configDir
+              ? `<span class="acc-dir" title="Pasta própria do Claude: escolha por grupo ou por terminal">${esc(homeTilde(a.configDir))}</span>`
+              : `<button class="btn sm" data-act="use">Usar</button>`}
         </div>
         <div class="acc-bars">${usageBlock(u, true)}</div>
+        ${projectsBlock(a, active)}
       </div>`;
     })
     .join("");
@@ -387,7 +424,8 @@ export async function openAccounts() {
       <span class="mtools"><button class="icon" data-act="refresh" title="Atualizar uso agora">${icon("refresh", 15)}</button>
       <button class="icon" data-act="close" title="Fechar (Esc)">${icon("x", 16)}</button></span></div>
     <p class="hint">“Usar” troca a conta global: vale para todo <code>claude</code> novo, dentro e fora do Coliseu.
-      Terminais fixados numa conta (botão direito no terminal) não mudam.</p>
+      Em “Projetos”, associe uma conta a grupos: os terminais novos deles usam essa conta.
+      Contas com pasta própria (como <code>~/.claude-jfbr</code>) só valem associadas.</p>
     <h4 class="sec">Claude</h4>
     <div id="acc-list"></div>
     <div id="acc-add"><button class="btn ghost" data-act="add">${icon("plus", 15)} Adicionar conta</button></div>
@@ -427,6 +465,22 @@ export async function openAccounts() {
       return void refreshUsage(true, true).finally(() =>
         document.querySelector("[data-act=refresh]")?.classList.remove("spinning"),
       );
+    }
+    const pill = el.closest<HTMLElement>("[data-group]");
+    if (pill && id && projects) {
+      const gid = pill.dataset.group!;
+      const current = projects.groups().filter((g) => g.account === id).map((g) => g.id);
+      const next = current.includes(gid) ? current.filter((x) => x !== gid) : [...current, gid];
+      try {
+        await projects.assign(id, next);
+      } catch (err) {
+        alert(String(err));
+      }
+      return renderModalBody();
+    }
+    if (act === "projects" && id) {
+      projectsOpen = projectsOpen === id ? null : id;
+      return renderModalBody();
     }
     if (act === "add" || act === "reopen") return void startLogin();
     if (act === "cancel-add") return renderAddIdle();

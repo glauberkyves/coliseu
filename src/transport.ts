@@ -13,6 +13,7 @@ export interface Group {
   color: string;
   cwd: string;
   account?: string | null;
+  accounts?: string[];
   folders?: string[];
 }
 
@@ -93,6 +94,7 @@ export interface Account {
   plan?: string | null;
   accountUuid?: string | null;
   orgName?: string | null;
+  configDir?: string | null;
 }
 
 export interface AccountsState {
