@@ -109,6 +109,14 @@ export class Pane {
         e.preventDefault();
         return false;
       }
+      // Cmd+Enter (Mac) → Ctrl+X Ctrl+S: no Claude Code, envia já a mensagem na
+      // fila em vez de esperar o turno acabar. O Cmd não chega ao terminal, então
+      // o atalho do Claude não pode ser remapeado para ele.
+      if (e.key === "Enter" && e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey) {
+        api.termInput(this.id, "\x18\x13");
+        e.preventDefault();
+        return false;
+      }
       return true;
     });
     this.term.onData((d) => {
