@@ -197,6 +197,8 @@ any time in the settings (connected phones need the new link).
 | `Ctrl+Shift+P` | Pull requests ⇄ terminals |
 | `Ctrl+Shift+B` / `Cmd+B` (macOS) | Open / close the files panel |
 | `Ctrl+PageUp` / `Ctrl+PageDown` | Previous / next tab |
+| `Ctrl+Tab` / `Ctrl+Shift+Tab` | Next / previous tab in the group; in a group with a single tab, goes back to the previously used terminal (even in another group) |
+| `Cmd+Enter` (macOS) | In Claude Code, sends the queued message now (same as `Ctrl+X Ctrl+S`) |
 | `Alt+1` … `Alt+9` | Go to group 1…9 |
 | `Alt+←` `Alt+→` | Previous / next pane |
 | `Alt+K` | Voice dictation in the Claude terminal (after setting it up, see below) |

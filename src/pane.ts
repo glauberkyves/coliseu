@@ -27,6 +27,11 @@ let inputFilter: (d: string) => string = (d) => d;
 export function setInputFilter(fn: (d: string) => string) {
   inputFilter = fn;
 }
+/** O Claude Code está em primeiro plano neste terminal? (o main.ts sabe pelo status) */
+let isClaude: (id: string) => boolean = () => false;
+export function setClaudeCheck(fn: (id: string) => boolean) {
+  isClaude = fn;
+}
 const all = new Set<Pane>();
 
 /** Aplica tema/fonte em todos os terminais abertos e nos próximos. */
@@ -106,6 +111,15 @@ export class Pane {
       // Shift+Enter → nova linha no Claude Code / Codex (Meta+Enter).
       if (e.key === "Enter" && e.shiftKey && !e.ctrlKey && !e.altKey) {
         api.termInput(this.id, "\x1b\r");
+        e.preventDefault();
+        return false;
+      }
+      // Cmd+Enter (Mac) → Ctrl+X Ctrl+S: no Claude Code, envia já a mensagem na
+      // fila em vez de esperar o turno acabar. O Cmd não chega ao terminal, então
+      // o atalho do Claude não pode ser remapeado para ele. Só com o Claude em
+      // primeiro plano: em outro programa o Ctrl+S pausa a saída (XOFF) até um Ctrl+Q.
+      if (e.key === "Enter" && e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey && isClaude(this.id)) {
+        api.termInput(this.id, "\x18\x13");
         e.preventDefault();
         return false;
       }
