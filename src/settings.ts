@@ -79,6 +79,8 @@ export interface VozSettings {
   velocidade: Record<string, number>;
   /** Ler no máximo (caracteres). */
   limite: number;
+  /** Onde a janela do modo ao vivo ficou (sem: canto inferior direito). */
+  janela?: { x: number; y: number };
 }
 
 export const DEFAULTS: Settings = {
@@ -106,7 +108,7 @@ export const DEFAULTS: Settings = {
   },
   onboarding: { done: false },
   recursos: {},
-  voz: { voz: "pt_BR-faber-medium", velocidade: { "pt_BR-faber-medium": 1.12 }, limite: 600 },
+  voz: { voz: "pt_BR-faber-medium", velocidade: { "pt_BR-faber-medium": 1.25 }, limite: 600 },
   prs: {
     // Vazios: a conta logada no `gh`, em todas as organizações.
     orgs: [],

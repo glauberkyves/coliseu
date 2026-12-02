@@ -12,6 +12,7 @@ import { esc, WAITING_LABEL } from "./labels";
 import { definir, type Host, type Recurso } from "./recursos";
 import { saveSettings, settings } from "./settings";
 import { api } from "./transport";
+import { alternarVivo, ligarVivo, vivoTerminal } from "./vivo";
 
 export const VOZ_PADRAO = "pt_BR-faber-medium";
 /** Velocidade (length_scale do Piper: maior = mais lenta). */
@@ -30,8 +31,10 @@ interface VozInstalada {
   tamanho: number;
   ficha: boolean;
 }
-interface EstadoVoz {
+export interface EstadoVoz {
   motor: boolean;
+  motorVelho: boolean;
+  ouvido: boolean;
   vozes: VozInstalada[];
   audio: string | null;
   sistema: boolean;
@@ -47,6 +50,7 @@ interface VozCatalogo {
 }
 
 const estado = () => invoke<EstadoVoz>("voz_estado");
+export const estadoVoz = estado;
 const mb = (b: number) => `${Math.max(1, Math.round(b / 1e6))} MB`;
 const noLinux = () => /Linux/.test(navigator.userAgent) && !/Android/.test(navigator.userAgent);
 
@@ -56,18 +60,28 @@ let falando = false;
 let falandoTerm: string | null = null;
 let h: Host | null = null;
 let pararDeOuvir: (() => void) | null = null;
+let pararVivo: (() => void) | null = null;
 let escutando = false;
 
 const vozAtual = () => settings.voz.voz;
-const escalaDe = (voz: string) => settings.voz.velocidade[voz] ?? (voz === VOZ_PADRAO ? 1.12 : 1.0);
+const escalaDe = (voz: string) => settings.voz.velocidade[voz] ?? (voz === VOZ_PADRAO ? 1.25 : 1.0);
 
 /** Fala um texto já limpo (substitui o que estiver falando). */
-function falar(texto: string, term: string | null, voz = vozAtual()) {
+export function falar(texto: string, term: string | null, voz = vozAtual()) {
   return invoke("voz_falar", { texto, voz, escala: escalaDe(voz), term }).catch((e) => h?.toast(`Voz: ${e}`, 6000));
 }
 
 function parar() {
   void invoke("voz_parar");
+  // O backend não avisa o fim de uma fala interrompida: zera aqui.
+  falando = false;
+  falandoTerm = null;
+  h?.render();
+}
+
+/** Para a fala, se for deste terminal. */
+export function pararFala(tid: string) {
+  if (falandoTerm === tid) parar();
 }
 
 async function falarResposta(tid: string, sessionId: string) {
@@ -80,10 +94,14 @@ function botao() {
   if (!api.native || !h) return "";
   const id = h.activePaneId();
   if (!id || !h.status()[id]?.claude) return "";
+  const vivo = vivoTerminal();
+  const bVivo = `<button class="icon vivo ${vivo ? "on rec" : ""}" data-act="vivo" title="${
+    vivo ? "Encerrar o modo ao vivo (Ctrl+Alt+Espaço)" : "Modo ao vivo: falar com o Claude (Ctrl+Alt+Espaço)"
+  }">${icon("audioLines", 15)}</button>`;
   const aqui = falando && falandoTerm === id;
   const on = lendo.has(id);
   const titulo = aqui ? "Parar a leitura" : on ? "Parar de ler as respostas deste terminal" : "Ler as respostas deste terminal em voz alta";
-  return `<button class="icon voz ${on ? "on" : ""} ${aqui ? "rec" : ""}" data-act="voz-ler" title="${titulo}">${icon(on ? "volume" : "volumeOff", 15)}</button>`;
+  return `${bVivo}<button class="icon voz ${on ? "on" : ""} ${aqui ? "rec" : ""}" data-act="voz-ler" title="${titulo}">${icon(on ? "volume" : "volumeOff", 15)}</button>`;
 }
 
 function alternar() {
@@ -105,6 +123,7 @@ function alternar() {
 /** Transições do status: terminou → lê; parou esperando → avisa; voltou a trabalhar → para. */
 function aoStatus(antes: Record<string, import("./transport").TermStatus>, depois: Record<string, import("./transport").TermStatus>) {
   for (const tid of [...lendo]) {
+    if (tid === vivoTerminal()) continue; // o modo ao vivo já fala as respostas dele
     const d = depois[tid];
     if (!d) {
       lendo.delete(tid); // terminal fechado
@@ -135,7 +154,7 @@ function progresso() {
   };
 }
 
-async function baixarComProgresso(rotulo: string, passos: { item: string; nome: string; fazer: () => Promise<unknown> }[]) {
+export async function baixarComProgresso(rotulo: string, passos: { item: string; nome: string; fazer: () => Promise<unknown> }[]) {
   const p = progresso();
   const nomes = new Map(passos.map((x) => [x.item, x.nome]));
   const un = await listen<{ item: string; feito: number; total: number }>("voz-progresso", (e) => {
@@ -166,7 +185,7 @@ async function antesDeLigar(): Promise<boolean> {
   const faltaMotor = !e.motor && voz !== SISTEMA;
   const faltaVoz = voz !== SISTEMA && !e.vozes.some((v) => v.id === voz);
   if (!faltaMotor && !faltaVoz) return true;
-  const itens = [faltaMotor ? "o motor de voz (Piper, ~17 MB)" : "", faltaVoz ? `a voz <b>${esc(voz)}</b> (~63 MB)` : ""].filter(Boolean);
+  const itens = [faltaMotor ? (e.motorVelho ? "a versão nova do motor de voz (~25 MB)" : "o motor de voz (~25 MB)") : "", faltaVoz ? `a voz <b>${esc(voz)}</b> (~63 MB)` : ""].filter(Boolean);
   const ok = await confirmar(
     `<b>Baixar a voz?</b><br>Para falar as respostas, o Coliseu precisa baixar ${itens.join(" e ")}. ` +
       `Fica em <code>~/.local/share/coliseu/voz</code> e roda só nesta máquina: nada do que é falado sai daqui.`,
@@ -189,12 +208,16 @@ async function antesDeLigar(): Promise<boolean> {
 export const recursoVoz: Recurso = {
   id: "voz",
   nome: "Voz",
-  descricao: "Lê em voz alta as respostas do Claude (botão 🔊 na barra de abas). Voz local, sem custo; baixa ~80 MB ao ligar.",
+  descricao: "Lê em voz alta as respostas do Claude (🔊) e o modo ao vivo: você fala, ele responde em voz (Ctrl+Alt+Espaço). Roda na sua máquina, sem custo.",
   icone: "volume",
   padrao: false,
   disponivel: () => !!api.native && noLinux(),
   botao: { ordem: 35, html: botao },
   acao(act) {
+    if (act === "vivo") {
+      void alternarVivo();
+      return true;
+    }
     if (act !== "voz-ler") return false;
     alternar();
     return true;
@@ -203,6 +226,7 @@ export const recursoVoz: Recurso = {
   ligar(host) {
     h = host;
     pararDeOuvir = host.aoStatus(aoStatus);
+    pararVivo = ligarVivo(host);
     if (escutando) return;
     escutando = true;
     void listen<{ falando: boolean; term: string | null; erro: string | null }>("voz", (e) => {
@@ -216,6 +240,8 @@ export const recursoVoz: Recurso = {
     parar();
     pararDeOuvir?.();
     pararDeOuvir = null;
+    pararVivo?.();
+    pararVivo = null;
     lendo.clear();
     return true;
   },
@@ -262,7 +288,12 @@ function htmlVoz(e: EstadoVoz, catalogo: VozCatalogo[] | null, idioma: string) {
     <h3>Voz</h3>
     <p class="hint" style="margin:0 0 8px">O Coliseu lê as respostas do Claude com uma voz que roda nesta máquina. No terminal, ligue o 🔊 na barra de abas.</p>
     ${audio ? `<p class="hint">Saída de som: <b>${audio}</b>.</p>` : `<p class="hint t-bad">Nenhuma saída de som respondeu (PulseAudio, PipeWire ou ALSA).</p>`}
-    ${e.motor ? "" : `<p class="hint t-bad">O motor de voz não está instalado. Desligue e ligue o recurso para baixar.</p>`}
+    ${
+      e.motor
+        ? ""
+        : `<p class="hint t-bad">${e.motorVelho ? "O motor de voz precisa ser atualizado." : "O motor de voz não está instalado."}
+           <button class="btn sm" data-voz-motor>Baixar o motor (~25 MB)</button></p>`
+    }
     <div class="field"><div class="label">Vozes instaladas</div>
       <div class="group-box voz-lista">${instaladas || `<p class="hint">Nenhuma voz baixada.</p>`}${sistema}</div></div>
     <div class="field"><div class="label">Mais vozes</div>
@@ -282,6 +313,9 @@ function htmlVoz(e: EstadoVoz, catalogo: VozCatalogo[] | null, idioma: string) {
       }
       <button class="btn" data-voz-arquivo style="margin-top:8px">Adicionar de arquivo (.onnx)…</button>
       <p class="hint">Vozes da comunidade ou treinadas por você: escolha o <code>.onnx</code> (o <code>.onnx.json</code> precisa estar ao lado).</p></div>
+    <div class="field"><div class="label">Modo ao vivo</div>
+      <p class="hint" style="margin:0">Você fala, o Coliseu escreve e envia ao Claude, e lê a resposta. Ligue pelo botão ao lado do 🔊 ou com <b>Ctrl+Alt+Espaço</b> de qualquer programa.
+      Reconhecimento de fala: ${e.ouvido ? "<b>baixado</b> (Parakeet, ~416 MB)." : "baixa na primeira vez (Parakeet, ~416 MB)."}</p></div>
     <div class="field"><label style="width:260px"><span class="label">Ler no máximo</span>
       <select data-voz-limite>${[
         [300, "300 caracteres"],
@@ -381,6 +415,12 @@ export async function paginaVoz(box: HTMLElement, aoMudar: () => void) {
       } catch (e) {
         await avisar(`Não deu para adicionar: ${e}`);
       }
+      await desenhar();
+      return;
+    }
+    if (b("motor")) {
+      ocupado(b("motor"), "Baixando…");
+      await baixarComProgresso("Baixando", [{ item: "motor", nome: "motor de voz", fazer: () => invoke("voz_instalar_motor") }]).catch((e) => avisar(`Não deu para baixar: ${e}`));
       await desenhar();
       return;
     }

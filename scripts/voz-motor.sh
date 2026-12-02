@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Monta o pacote do motor de voz (docs/AO_VIVO_SPEC.md): o programa do Piper
-# compilado do código oficial, mais o onnxruntime e os dados do espeak-ng.
-# O Coliseu baixa este pacote ao ligar a voz e chama o Piper como programa
-# à parte (Piper e espeak-ng são GPL-3; o Coliseu é MIT e não liga com eles).
+# (falar) e o parakeet-cli do whisper.cpp (ouvir), compilados do código oficial,
+# mais o onnxruntime e os dados do espeak-ng. O Coliseu baixa este pacote ao
+# ligar a voz e chama os programas por fora (Piper e espeak-ng são GPL-3; o
+# Coliseu é MIT e não liga com eles).
 #
 # Uso: scripts/voz-motor.sh <pasta de trabalho>
 # Saída: <pasta>/coliseu-voz-motor-linux-x86_64.tar.gz (+ o SHA-256 no fim) e
@@ -14,6 +15,12 @@ set -euo pipefail
 # lê as vozes novas (com "vowel_clusters": eɪ, aɪ, oʊ…) caractere por caractere
 # e pronuncia diferente da referência em Python. Commit fixo do main:
 PIPER_COMMIT=de58f1d636f8b4f9cc839f67a34e45f45b6e7fa7
+# whisper.cpp v1.9.6 (MIT): o parakeet-cli reconhece a fala (modelo Parakeet TDT
+# 0.6B v3, baixado à parte). Commit do tag, conferido.
+WHISPER_TAG=v1.9.6
+WHISPER_COMMIT=96ec4d9823e9d0211944172da35f9f29134af990
+# Versão do pacote: o Coliseu baixa de novo quando a dele for mais nova.
+VERSAO=2
 ORT_VERSAO=1.22.0
 # Pacote NuGet oficial da Microsoft (o link das releases do GitHub não existe mais).
 ORT_URL="https://api.nuget.org/v3-flatcontainer/microsoft.ml.onnxruntime/${ORT_VERSAO}/microsoft.ml.onnxruntime.${ORT_VERSAO}.nupkg"
@@ -70,10 +77,29 @@ cmake --install build >/dev/null
 I=$PWD/install
 cd "$W"
 
+# 3b. whisper.cpp: portátil (escolhe a variante do processador ao rodar).
+if [ "$(git -C whisper-src rev-parse HEAD 2>/dev/null)" != "$WHISPER_COMMIT" ]; then
+  rm -rf whisper-src && mkdir whisper-src
+  git -C whisper-src init -q
+  git -C whisper-src fetch -q --depth 1 https://github.com/ggml-org/whisper.cpp.git "$WHISPER_COMMIT"
+  git -C whisper-src checkout -q FETCH_HEAD
+fi
+[ "$(git -C whisper-src rev-parse HEAD)" = "$WHISPER_COMMIT" ] || { echo "commit do whisper.cpp diferente do esperado" >&2; exit 1; }
+(cd whisper-src && cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=ON \
+  -DGGML_NATIVE=OFF -DGGML_BACKEND_DL=ON -DGGML_CPU_ALL_VARIANTS=ON \
+  -DWHISPER_BUILD_TESTS=OFF -DWHISPER_BUILD_SERVER=OFF -DCMAKE_INSTALL_PREFIX="$PWD/install" >/dev/null \
+  && cmake --build build >/dev/null && cmake --install build >/dev/null)
+WI=$W/whisper-src/install
+
 # 4. Pacote: bin/ lib/ share/espeak-ng-data + licenças e de onde veio o código.
 P=$W/pacote/$NOME
 rm -rf "$W/pacote" && mkdir -p "$P/bin" "$P/lib" "$P/share" "$P/licencas"
 cp "$I/bin/piper_exe" "$P/bin/"
+# parakeet-cli + as variantes de CPU do ggml (ficam ao lado do programa, onde ele as procura).
+cp "$WI/bin/parakeet-cli" "$WI"/bin/libggml-cpu-*.so "$P/bin/"
+cp -P "$WI"/lib/libparakeet.so* "$WI"/lib/libggml.so* "$WI"/lib/libggml-base.so* "$P/lib/"
+cp whisper-src/LICENSE "$P/licencas/whisper.cpp-MIT.txt"
+echo "$VERSAO" > "$P/VERSAO"
 cp "$I/lib/libpiper.so" "$P/lib/"
 # O piper procura pelo soname (libonnxruntime.so.1); o NuGet só traz o .so.
 cp "$W/ort/lib/libonnxruntime.so" "$P/lib/libonnxruntime.so.1"
@@ -92,6 +118,8 @@ espeak-ng (GPL-3.0-or-later), commit ${ESPEAK_COMMIT} (o mesmo do Piper em Pytho
   https://github.com/espeak-ng/espeak-ng/tree/${ESPEAK_COMMIT}
 onnxruntime ${ORT_VERSAO} (MIT), pacote NuGet Microsoft.ML.OnnxRuntime:
   ${ORT_URL}
+whisper.cpp ${WHISPER_TAG} (MIT): parakeet-cli e as bibliotecas do ggml
+  código: https://github.com/ggml-org/whisper.cpp/tree/${WHISPER_COMMIT}
 Como montar este pacote: scripts/voz-motor.sh no repositório do Coliseu.
 EOF
 

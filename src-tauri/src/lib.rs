@@ -12,6 +12,7 @@ mod navegador;
 mod onboard;
 mod plugins;
 mod update;
+mod vivo;
 mod voz;
 mod platform;
 mod procinfo;
@@ -67,6 +68,17 @@ fn atalho_gravar(app: &AppHandle, on: bool) {
     let r = if on { gs.register("ctrl+shift+g") } else { gs.unregister("ctrl+shift+g") };
     if let Err(e) = r {
         eprintln!("[coliseu] atalho Ctrl+Shift+G ({}): {e}", if on { "registrar" } else { "liberar" });
+    }
+}
+
+/// Ctrl+Alt+Espaço de qualquer programa liga/desliga o modo ao vivo: registrado só
+/// com o recurso "Voz" ligado (docs/AO_VIVO_SPEC.md).
+fn atalho_vivo(app: &AppHandle, on: bool) {
+    use tauri_plugin_global_shortcut::GlobalShortcutExt;
+    let gs = app.global_shortcut();
+    let r = if on { gs.register("ctrl+alt+space") } else { gs.unregister("ctrl+alt+space") };
+    if let Err(e) = r {
+        eprintln!("[coliseu] atalho Ctrl+Alt+Espaço ({}): {e}", if on { "registrar" } else { "liberar" });
     }
 }
 
@@ -585,6 +597,92 @@ fn voz_parar() {
 }
 
 #[tauri::command]
+async fn vivo_instalar_modelo(app: AppHandle) -> Res<()> {
+    vivo::instalar_modelo(&app).await
+}
+
+#[tauri::command]
+fn vivo_iniciar(app: AppHandle) -> Res<()> {
+    vivo::iniciar(&app)
+}
+
+#[tauri::command]
+fn vivo_ouvir(on: bool) {
+    vivo::ouvir(on)
+}
+
+#[tauri::command]
+fn vivo_parar() {
+    vivo::parar()
+}
+
+#[tauri::command]
+async fn claude_passos(session_id: String) -> Res<vivo::Passos> {
+    tauri::async_runtime::spawn_blocking(move || vivo::passos(&session_id)).await.map_err(err)
+}
+
+/// Janela flutuante do modo ao vivo (sempre por cima, sem bordas, sem foco ao abrir).
+#[tauri::command]
+fn vivo_janela(app: AppHandle, abrir: bool, x: Option<f64>, y: Option<f64>) -> Res<()> {
+    const ROTULO: &str = "ao-vivo";
+    if let Some(w) = app.get_webview_window(ROTULO) {
+        if !abrir {
+            let _ = w.close();
+        }
+        return Ok(());
+    }
+    if !abrir {
+        return Ok(());
+    }
+    let (larg, alt) = (340.0, 236.0);
+    // Sem posição salva: canto inferior direito do monitor onde está o mouse.
+    let (px, py) = match (x, y) {
+        (Some(x), Some(y)) => (x, y),
+        _ => {
+            let m = app
+                .cursor_position()
+                .ok()
+                .and_then(|c| app.monitor_from_point(c.x, c.y).ok().flatten())
+                .or_else(|| app.primary_monitor().ok().flatten());
+            match m {
+                Some(m) => {
+                    let f = m.scale_factor();
+                    let (mx, my) = (m.position().x as f64 / f, m.position().y as f64 / f);
+                    let (mw, mh) = (m.size().width as f64 / f, m.size().height as f64 / f);
+                    (mx + mw - larg - 24.0, my + mh - alt - 64.0)
+                }
+                None => (40.0, 40.0),
+            }
+        }
+    };
+    tauri::WebviewWindowBuilder::new(&app, ROTULO, tauri::WebviewUrl::App("vivo.html".into()))
+        .title("Coliseu — ao vivo")
+        .decorations(false)
+        .always_on_top(true)
+        .skip_taskbar(true)
+        .resizable(false)
+        .focused(false)
+        .inner_size(larg, alt)
+        .position(px, py)
+        .background_color(tauri::window::Color(20, 20, 24, 255))
+        .build()
+        .map(|_| ())
+        .map_err(err)
+}
+
+/// Traz a janela principal para a frente no terminal `term` (botão "Abrir
+/// terminal" da janela ao vivo: o clique nela já deu o foco ao app).
+#[tauri::command]
+fn janela_principal(app: AppHandle, term: String) {
+    if let Some(w) = app.get_webview_window("main") {
+        let _ = w.unminimize();
+        let _ = w.show();
+        let _ = w.set_focus();
+    }
+    let _ = app.emit("focus-term", term);
+}
+
+#[tauri::command]
 async fn claude_ultima_resposta(session_id: String) -> Res<Option<String>> {
     tauri::async_runtime::spawn_blocking(move || voz::ultima_resposta(&session_id)).await.map_err(err)
 }
@@ -923,6 +1021,15 @@ fn settings_save(st: State<AppState>, settings: serde_json::Value) {
             atalho_gravar(app, gravar);
         }
     }
+    let voz = config::recurso_padrao(&settings, "voz", false);
+    if config::recurso_padrao(&cfg.settings, "voz", false) != voz {
+        if !voz {
+            vivo::parar();
+        }
+        if let Some(app) = APP.get() {
+            atalho_vivo(app, voz);
+        }
+    }
     cfg.settings = settings;
     persist(&cfg);
 }
@@ -1069,8 +1176,14 @@ pub fn run() {
                 use tauri_plugin_global_shortcut::ShortcutState;
                 app.handle().plugin(
                     tauri_plugin_global_shortcut::Builder::new()
-                        .with_handler(|app, _atalho, ev| {
-                            if ev.state() == ShortcutState::Pressed {
+                        .with_handler(|app, atalho, ev| {
+                            use tauri_plugin_global_shortcut::{Code, Modifiers};
+                            if ev.state() != ShortcutState::Pressed {
+                                return;
+                            }
+                            if atalho.matches(Modifiers::CONTROL | Modifiers::ALT, Code::Space) {
+                                let _ = app.emit("vivo-atalho", ());
+                            } else {
                                 let _ = app.emit("gravacao-atalho", ());
                             }
                         })
@@ -1079,6 +1192,9 @@ pub fn run() {
                 let _ = APP.set(app.handle().clone());
                 if config::recurso(&app.state::<AppState>().cfg.lock().settings, "gravar") {
                     atalho_gravar(app.handle(), true);
+                }
+                if config::recurso_padrao(&app.state::<AppState>().cfg.lock().settings, "voz", false) {
+                    atalho_vivo(app.handle(), true);
                 }
             }
             // Acesso pelo celular, se estava ligado.
@@ -1156,6 +1272,13 @@ pub fn run() {
             voz_falar,
             voz_parar,
             claude_ultima_resposta,
+            vivo_instalar_modelo,
+            vivo_iniciar,
+            vivo_ouvir,
+            vivo_parar,
+            claude_passos,
+            vivo_janela,
+            janela_principal,
             prs_get,
             prs_repo_groups,
             prs_whoami,

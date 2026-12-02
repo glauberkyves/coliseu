@@ -108,6 +108,11 @@ pub fn recurso(settings: &serde_json::Value, id: &str) -> bool {
     settings["recursos"][id].as_bool().unwrap_or(true)
 }
 
+/// Como `recurso`, para os que vêm desligados (sem escolha salva: `padrao`).
+pub fn recurso_padrao(settings: &serde_json::Value, id: &str, padrao: bool) -> bool {
+    settings["recursos"][id].as_bool().unwrap_or(padrao)
+}
+
 /// Expande `~` e cai para o HOME se o diretório não existir.
 pub fn resolve_cwd(cwd: &str) -> String {
     let p = if let Some(rest) = cwd.strip_prefix("~") {

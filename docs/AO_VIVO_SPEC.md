@@ -25,15 +25,15 @@ Wayland (ver §10).
 | Igual ao Piper em Python | O Python é a referência das vozes. O motor usa um commit do `main` do Piper com a correção dos fonemas de vários caracteres (`vowel_clusters`: eɪ, aɪ, oʊ — a 1.8.0 os quebrava) e o **mesmo espeak-ng** do Python (o libpiper ainda aponta para um de 2025, que pronuncia diferente). O Coliseu normaliza cada frase como o Python (pico em 1,0, PCM 16) e só corta o texto no fim das frases. Conferido: ids de fonema idênticos aos do Python e a mesma duração | Sem isso a voz saiu bem diferente da amostra aprovada (24% mais lenta, metade do volume, vogais erradas) |
 | Tocar o áudio | Fora do WebKitGTK, pelo servidor de som **que está ativo** (ver Áudio abaixo) | Evita os limites de mídia do WebKitGTK |
 | Voz reserva | `spd-say` (speech-dispatcher) | Já vem no Ubuntu; robótica, mas funciona sem baixar nada |
-| Transcrição | **whisper.cpp** pelo crate `whisper-rs`, modelo `small` quantizado (~190 MB), idioma `pt` | Grátis, offline, bom em português; sem programa externo para instalar |
-| Microfone | `parec` ou `pw-record` (do servidor ativo) como processo filho, PCM 16 kHz mono no stdout | O WebKitGTK não dá microfone; evita dependência de áudio nativa no Rust |
+| Transcrição | **Parakeet TDT 0.6B v3** (NVIDIA, 25 línguas europeias, conversão oficial `ggml-org/parakeet-GGUF`, `q4_k`, ~416 MB, MIT) pelo `parakeet-cli` do **whisper.cpp v1.9.6**, que vai no pacote do motor (versão 2) e é chamado por fora, uma vez por fala, com o áudio pela entrada padrão (`-f -`) | Medido com frases faladas pela faber: Parakeet ~0,6 s por frase e o melhor acerto ("commit", "frete", "Branch"); whisper `base` ~0,8 s e `small` ~2,6 s, ambos errando mais. O `whisper-rs` exigiria `libclang` para compilar e pesaria no app |
+| Microfone | `parec` / `pw-record` / `arecord` (do servidor ativo) como processo filho, PCM 16 kHz mono no stdout, aberto só enquanto o modo ao vivo está ligado | O WebKitGTK não dá microfone; evita dependência de áudio nativa no Rust |
 | Áudio | Descobre o servidor ativo ao iniciar: `pactl info` responde → PulseAudio (ou PipeWire com camada Pulse) → `paplay`/`parec`; senão PipeWire puro → `pw-play`/`pw-record`; senão ALSA → `aplay`/`arecord` | **Ter o programa instalado não basta**: numa máquina com PulseAudio o `pw-play` existe e falha ("no node available") |
-| Fim da fala | Detector de silêncio por energia (RMS): ~1 s de silêncio depois de fala encerra a frase | Simples; o whisper descarta trechos sem fala |
+| Fim da fala | Detector de silêncio por energia (RMS): ~1 s de silêncio depois de fala encerra a frase | Simples; o Parakeet devolve vazio para trechos sem fala |
 | Eco | **Meio-duplex**: microfone pausado enquanto o Coliseu fala e enquanto o Claude trabalha | Sem eco nem frases soltas no meio do trabalho; dispensa fone |
 | Envio | O texto vai para o terminal como digitado + Enter (mesmo caminho do índice da gravação) | Tudo fica visível no terminal; mesma sessão, mesma conta |
 | Saber o que o Claude faz | `~/.claude/sessions/<pid>.json` (busy / idle / waiting, já lido em `agents.rs`) + o `.jsonl` da conversa (já achado em `context.rs`) | Sem hooks; mesmo dado que as notificações usam |
 | Visão | Print da área escolhida (seleção / tela / janela — o painel da gravação) a cada fala, com o caminho no texto enviado | Reaproveita `gravacao/x11.rs`; o Claude abre só se precisar |
-| Downloads | Motor (~17 MB, SHA-256 fixo) + voz (~63 MB, do repositório oficial de vozes, tamanho conferido com o catálogo) em `{coliseu}/voz/`; o modelo do whisper entra no passo 2. Só com confirmação | Nada é baixado sem o usuário ver |
+| Downloads | Motor (~25 MB, SHA-256 fixo, com `VERSAO`: o Coliseu baixa de novo quando o dele é mais novo) + voz (~63 MB, do repositório oficial de vozes, tamanho conferido com o catálogo) em `{coliseu}/voz/`; o modelo do Parakeet (~416 MB, SHA-256 fixo) só na primeira vez que o modo ao vivo começa. Tudo só com confirmação | Nada é baixado sem o usuário ver |
 
 ## 3. Janela flutuante
 
@@ -90,7 +90,7 @@ ligar → [Ouvindo] —fala + 1 s de silêncio→ [Transcrevendo]
   terminal: avisa e não liga.
 - Se o Claude já estiver trabalhando ao ligar, começa em "Claude trabalhando".
 - Trocar de aba no Coliseu não muda o terminal do modo ao vivo.
-- Fala com menos de ~0,4 s ou que o whisper devolve vazia é ignorada.
+- Fala com menos de ~0,4 s ou que o Parakeet devolve vazia é ignorada.
 
 ## 5. O que é falado
 
@@ -113,21 +113,21 @@ uma vez por pedido.
 recurso ganha o modo ao vivo.)
 
 - **Ao ligar pela primeira vez:** mostra o que será baixado (motor de voz
-  ~17 MB e a voz pt-BR ~63 MB; o modelo do whisper no passo 2) e baixa só se
+  ~25 MB e a voz pt-BR ~63 MB; o modelo do Parakeet na primeira vez do modo ao vivo) e baixa só se
   confirmar, com o progresso no canto da tela. Sem confirmar, ou se o download
   falhar, o interruptor volta para desligado.
 - **Ligado:** aparecem o botão na barra de abas (ao lado do microfone do ditado,
   só no app do PC) e o atalho global (§11) que inicia/encerra o modo ao vivo no
   terminal ativo.
 - **Desligado:** some botão e atalho, o atalho global é liberado, nada roda
-  (nenhum microfone, nenhum processo) e o whisper nem é carregado na memória.
+  (nenhum microfone, nenhum processo).
   Os modelos baixados ficam; **Remover arquivos baixados** apaga `{coliseu}/voz/`.
 - **Ajustes** (dentro do item, só com ele ligado; todos com padrão bom):
   voz (Piper / voz do sistema), visão ligada ao iniciar (padrão: não), limite de
   leitura (padrão: ~600 caracteres).
 
-O whisper entra compilado no Coliseu (`whisper-rs`), mas o modelo só é lido do
-disco quando o modo ao vivo começa e é liberado quando termina.
+O Parakeet só roda enquanto transcreve uma fala (um processo por fala), então
+nada fica na memória fora do modo ao vivo.
 
 ### Vozes
 
@@ -165,8 +165,9 @@ original pode ser apagado).
    também para. `spd-say` como reserva. Vozes (§6): catálogo, adicionar de
    arquivo, velocidade, remover. A primeira frase toca enquanto a próxima é
    gerada.
-2. **Ao vivo.** Microfone + detector de silêncio + whisper + envio + a janela
-   flutuante com estados e passos (§3, §4). Download do modelo do whisper.
+2. **Ao vivo.** Microfone + detector de silêncio + Parakeet + envio + a janela
+   flutuante com estados e passos (§3, §4) + atalho global. Download do modelo
+   do Parakeet e do motor versão 2.
 3. **Visão.** Escolher a área (painel da gravação), print a cada fala, caminho
    no texto enviado, não repetir print igual ao anterior.
 
@@ -186,8 +187,9 @@ Cada passo é testado no Xvfb e aprovado antes do próximo.
 - **Unitários:** limpeza do texto para fala (§5); detector de silêncio com PCM
   sintético (fala, pausa curta, pausa longa, ruído baixo); `.jsonl` → passos
   da janela; máquina de estados com status falso.
-- **Xvfb (:99):** sem microfone real — `COLISEU_TESTE_MIC=<arquivo.wav>` entra no
-  lugar do microfone; `COLISEU_TESTE_VOZ=<pasta>` grava o que seria falado em
+- **Xvfb (:99):** sem microfone real — `COLISEU_TESTE_MIC=<pasta>` entra no lugar do
+  microfone (os `.raw` da pasta, 16 kHz mono, um por vez que volta a ouvir, em
+  tempo real; só no build de teste); `COLISEU_TESTE_VOZ=<pasta>` grava o que seria falado em
   WAV em vez de tocar. Sessão do Claude falsa (o teste escreve o
   `sessions/<pid>.json` e o `.jsonl`) e uma com o `claude` real.
 - **Manual na máquina do usuário:** microfone e alto-falante de verdade, tempo
@@ -195,7 +197,7 @@ Cada passo é testado no Xvfb e aprovado antes do próximo.
 
 ## 10. Depois (fora desta entrega)
 
-- Mac: `say` como voz, `whisper-rs` com Metal, microfone por `ffmpeg -f avfoundation`
+- Mac: `say` como voz, parakeet-cli com Metal, microfone por `ffmpeg -f avfoundation`
   ou nativo; captura de tela do Mac (falta também na gravação).
 - Wayland: microfone igual; print pelo portal (como a gravação fará).
 - Responder permissões por voz ("pode", "não").
@@ -205,10 +207,8 @@ Cada passo é testado no Xvfb e aprovado antes do próximo.
 
 ## 11. Em aberto
 
-- Atalho global: precisa ser livre no GNOME e não brigar com terminais
-  (Ctrl+Shift+letra é usado por eles). Proposta: **Ctrl+Alt+Espaço**.
+- Atalho global: **Ctrl+Alt+Espaço** (livre no GNOME, não briga com terminais).
 - Licença de cada voz do Piper (vem no cartão de cada uma): oferecer só vozes
   que permitam uso e redistribuição do download. `pt_BR-cadu`, `faber` e `jeff`
   foram treinadas com dados CC0.
-- Modelo do whisper: `small` (melhor) × `base` (mais rápido) — decidir medindo no
-  passo 2.
+- ~~Modelo do whisper~~: decidido, Parakeet (ver §2).

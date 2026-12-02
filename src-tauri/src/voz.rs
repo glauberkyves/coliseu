@@ -29,8 +29,11 @@ use tauri::{AppHandle, Emitter};
 
 /// Pacote do motor publicado nas releases do Coliseu (compilado no CI a partir
 /// do código oficial do Piper; ver `.github/workflows/voz-motor.yml`).
-const MOTOR_URL: &str = "https://github.com/kaleben/coliseu/releases/download/voz-motor-1/coliseu-voz-motor-linux-x86_64.tar.gz";
-const MOTOR_SHA256: &str = "fc66096c3bf7647a78ee95bd349c074e1d577076df6727516061564674f97342";
+const MOTOR_URL: &str = "https://github.com/kaleben/coliseu/releases/download/voz-motor-2/coliseu-voz-motor-linux-x86_64.tar.gz";
+const MOTOR_SHA256: &str = "";
+/// Versão do pacote que este Coliseu espera (arquivo `VERSAO` do pacote; o 1 não
+/// tinha). Mais velho: baixa de novo. A 2 trouxe o reconhecimento de fala.
+pub const MOTOR_VERSAO: u32 = 2;
 /// Vozes: o repositório oficial do Piper.
 const VOZES_BASE: &str = "https://huggingface.co/rhasspy/piper-voices/resolve/main/";
 
@@ -40,7 +43,7 @@ pub fn base() -> PathBuf {
         None => crate::accounts::base().join("voz"),
     }
 }
-fn motor_dir() -> PathBuf {
+pub fn motor_dir() -> PathBuf {
     base().join("motor")
 }
 fn vozes_dir() -> PathBuf {
@@ -51,6 +54,14 @@ fn tmp_dir() -> PathBuf {
 }
 fn exe() -> PathBuf {
     motor_dir().join("bin/piper_exe")
+}
+
+pub fn motor_versao() -> u32 {
+    fs::read_to_string(motor_dir().join("VERSAO")).ok().and_then(|s| s.trim().parse().ok()).unwrap_or(1)
+}
+
+fn motor_ok() -> bool {
+    exe().is_file() && motor_versao() >= MOTOR_VERSAO
 }
 
 /// Programa no PATH.
@@ -78,7 +89,12 @@ pub struct VozInstalada {
 #[derive(Serialize, Clone, Debug)]
 #[serde(rename_all = "camelCase")]
 pub struct Estado {
+    /// Motor instalado e na versão que este Coliseu espera.
     pub motor: bool,
+    /// Há um motor, mas mais velho (precisa baixar de novo).
+    pub motor_velho: bool,
+    /// Modelo do reconhecimento de fala (modo ao vivo) baixado.
+    pub ouvido: bool,
     pub vozes: Vec<VozInstalada>,
     /// "pulse" | "pipewire" | "alsa" | null (sem saída de som)
     pub audio: Option<String>,
@@ -90,7 +106,9 @@ pub struct Estado {
 
 pub fn estado() -> Estado {
     Estado {
-        motor: exe().is_file(),
+        motor: motor_ok(),
+        motor_velho: exe().is_file() && !motor_ok(),
+        ouvido: crate::vivo::modelo_instalado(),
         vozes: instaladas(),
         audio: saida().map(|s| s.nome.to_string()),
         sistema: no_path("spd-say"),
@@ -191,6 +209,9 @@ impl Piper {
         if !exe().is_file() {
             return Err("o motor de voz não está instalado".into());
         }
+        if motor_versao() < MOTOR_VERSAO {
+            return Err("o motor de voz precisa ser atualizado (Configurações → Voz)".into());
+        }
         let d = vozes_dir().join(voz);
         let onnx = d.join(format!("{voz}.onnx"));
         let json = d.join(format!("{voz}.onnx.json"));
@@ -257,7 +278,7 @@ fn normalizar_wav(p: &Path) -> Result<(), String> {
 }
 
 /// WAV mono (float 32 ou PCM 16) → taxa e amostras em -1..1.
-fn ler_wav(b: &[u8]) -> Option<(u32, Vec<f32>)> {
+pub fn ler_wav(b: &[u8]) -> Option<(u32, Vec<f32>)> {
     if b.len() < 12 || &b[..4] != b"RIFF" || &b[8..12] != b"WAVE" {
         return None;
     }
@@ -287,7 +308,7 @@ fn ler_wav(b: &[u8]) -> Option<(u32, Vec<f32>)> {
     Some((taxa, amostras))
 }
 
-fn wav_pcm16(taxa: u32, amostras: impl Iterator<Item = f32>) -> Vec<u8> {
+pub fn wav_pcm16(taxa: u32, amostras: impl Iterator<Item = f32>) -> Vec<u8> {
     let pcm: Vec<u8> = amostras.flat_map(|x| ((x * 32767.0).round() as i16).to_le_bytes()).collect();
     let mut w = Vec::with_capacity(44 + pcm.len());
     w.extend_from_slice(b"RIFF");
@@ -525,7 +546,7 @@ struct Progresso {
     total: u64,
 }
 
-async fn baixar(app: &AppHandle, item: &str, url: &str, destino: &Path) -> Result<u64, String> {
+pub async fn baixar(app: &AppHandle, item: &str, url: &str, destino: &Path) -> Result<u64, String> {
     let mut r = reqwest::Client::new()
         .get(url)
         .header("User-Agent", "coliseu")
@@ -553,7 +574,7 @@ async fn baixar(app: &AppHandle, item: &str, url: &str, destino: &Path) -> Resul
     Ok(feito)
 }
 
-fn sha256(p: &Path) -> Result<String, String> {
+pub fn sha256(p: &Path) -> Result<String, String> {
     let mut f = fs::File::open(p).map_err(|e| e.to_string())?;
     let mut h = Sha256::new();
     let mut buf = vec![0u8; 1 << 16];
@@ -806,7 +827,7 @@ pub fn ultima_resposta(session_id: &str) -> Option<String> {
     resposta_do_fim(&txt)
 }
 
-fn ler_fim(p: &Path, max: u64) -> Option<String> {
+pub fn ler_fim(p: &Path, max: u64) -> Option<String> {
     use std::io::{Seek, SeekFrom};
     let mut f = fs::File::open(p).ok()?;
     let tam = f.metadata().ok()?.len();
@@ -867,7 +888,7 @@ pub fn resposta_do_fim(jsonl: &str) -> Option<String> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     #[test]
@@ -1000,6 +1021,14 @@ mod tests {
         }
         assert!(extrair(&arq, &d.join("out")).is_err());
         let _ = fs::remove_dir_all(&d);
+    }
+
+    pub(crate) fn tests_extrair(tgz: &Path) {
+        extrair(tgz, &motor_dir()).unwrap();
+    }
+
+    pub(crate) fn tests_sintetizar(voz: &str, frase: &str) -> PathBuf {
+        Piper::abrir(voz, 1.0).unwrap().sintetizar(frase).unwrap()
     }
 
     /// Motor de verdade: `COLISEU_TESTE_MOTOR_TGZ=<pacote> COLISEU_TESTE_VOZ_ONNX=<voz.onnx>

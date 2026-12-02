@@ -1842,7 +1842,7 @@ body.mobile .chat-cwd { display: none; }
 .nt-assoc-menu button:hover, .nt-assoc-menu button.on { background: var(--surface-2); color: var(--text); }
 
 /* ---------- Voz (docs/AO_VIVO_SPEC.md) ---------- */
-.tabbar button.icon.voz.rec, button.icon.voz.rec { color: var(--accent); animation: voz-pulsa 1.2s ease-in-out infinite; }
+button.icon.voz.rec, button.icon.vivo.rec { color: var(--accent); animation: voz-pulsa 1.2s ease-in-out infinite; }
 @keyframes voz-pulsa { 50% { opacity: .45; } }
 .voz-lista { display: flex; flex-direction: column; }
 .voz-linha { display: flex; align-items: center; gap: 10px; justify-content: space-between; }

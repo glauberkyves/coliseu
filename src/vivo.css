@@ -1,0 +1,28 @@
+/* Janela flutuante do modo ao vivo (docs/AO_VIVO_SPEC.md §3). */
+html, body { margin: 0; height: 100%; overflow: hidden; background: var(--elevated); }
+body { display: block; font: 13px "Inter Variable", system-ui, sans-serif; color: var(--text); user-select: none; }
+.vv { display: flex; flex-direction: column; height: 100%; box-sizing: border-box; border: 1px solid var(--border-strong); border-radius: 10px; padding: 8px 10px 9px; gap: 7px; background: var(--elevated); }
+.vv.erro { border-color: var(--danger); }
+.vv-top { display: flex; align-items: center; gap: 7px; color: var(--text-2); font-size: 12px; cursor: grab; }
+.vv-titulo { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 550; }
+.vv-ponto { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); flex: none; }
+.vv-ponto.on { background: var(--danger); animation: vv-pulsa 1.2s ease-in-out infinite; }
+@keyframes vv-pulsa { 50% { opacity: .35; } }
+.vv-top button, .vv-acao { display: inline-flex; align-items: center; gap: 4px; border: 1px solid var(--border); background: var(--surface-2); color: var(--text); border-radius: 6px; cursor: pointer; font: inherit; }
+.vv-top button { padding: 3px 5px; }
+.vv-top button:hover, .vv-acao:hover { background: var(--surface-3); }
+.vv-estado { display: flex; align-items: center; gap: 8px; font-size: 14px; min-height: 24px; }
+.vv-ic { display: inline-flex; color: var(--accent); flex: none; }
+.vv-txt { flex: 1; min-width: 0; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; line-height: 1.25; }
+.vv-acao { padding: 3px 8px; font-size: 12px; flex: none; }
+.gira { display: inline-flex; animation: vv-gira 1s linear infinite; }
+@keyframes vv-gira { to { transform: rotate(360deg); } }
+.vv-nivel { height: 5px; border-radius: 3px; background: var(--surface-3); overflow: hidden; }
+.vv-nivel i { display: block; height: 100%; width: 0; background: var(--accent); transition: width .1s linear; }
+.vv-passos { list-style: none; margin: 0; padding: 0 0 0 4px; display: flex; flex-direction: column; gap: 2px; font-size: 12px; color: var(--muted); flex: 1; min-height: 0; overflow: hidden; }
+.vv-passos li { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.vv-passos li.atual { color: var(--text); }
+.vv-fala { margin: 0; font-size: 12px; color: var(--text-2); flex: 1; min-height: 0; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; }
+.vv-vazio { flex: 1; }
+.vv-voce { font-size: 12px; color: var(--text-2); border-top: 1px solid var(--border); padding-top: 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.vv-dica { color: var(--muted); }
