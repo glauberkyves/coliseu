@@ -64,3 +64,14 @@ export interface VideoDefaults {
 export function videoDefaults(): VideoDefaults {
   return { autoplay: true, muted: true, controls: true, playsInline: true };
 }
+
+/**
+ * O vídeo precisa passar por uma URL `blob:`? No Linux (WebKitGTK) o player não
+ * aceita vídeo de um esquema próprio como `midia://` (dá MEDIA_ERR_SRC_NOT_SUPPORTED,
+ * mesmo com os codecs instalados); imagem ele aceita. No macOS o `src` direto
+ * funciona e tem a vantagem de ler aos pedaços (Range).
+ * @param userAgent `navigator.userAgent`.
+ */
+export function videoViaBlob(userAgent: string): boolean {
+  return /Linux/.test(userAgent) && !/Android/.test(userAgent);
+}

@@ -3,7 +3,7 @@ import { marked } from "marked";
 import type * as Monaco from "monaco-editor";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { api, type FsContent } from "./transport";
-import { mediaKind, mediaSiblings, stepMedia, videoDefaults, type MediaKind } from "./media";
+import { mediaKind, mediaSiblings, stepMedia, videoDefaults, videoViaBlob, type MediaKind } from "./media";
 import { icon } from "./icons";
 import { esc } from "./labels";
 
@@ -46,6 +46,8 @@ let editorEl: HTMLElement;
 let previewEl: HTMLElement;
 let messageEl: HTMLElement;
 let mediaEl: HTMLElement;
+/** Linux: URL `blob:` do vídeo em exibição (liberada ao trocar). */
+let mediaBlob: string | undefined;
 let mod: MonacoModule | undefined;
 let editor: Monaco.editor.IStandaloneCodeEditor | undefined;
 
@@ -150,6 +152,8 @@ function releaseMedia() {
   }
   mediaEl.replaceChildren();
   delete mediaEl.dataset.src;
+  if (mediaBlob) URL.revokeObjectURL(mediaBlob);
+  mediaBlob = undefined;
 }
 
 /**
@@ -167,11 +171,11 @@ function renderMedia(f: OpenFile) {
     f.mediaInfo = info;
     if (files[active] === f) renderBar(f);
   };
-  const fail = () => {
-    if (files[active] !== f) return;
+  const fail = (why = "Não deu para mostrar este arquivo aqui.") => {
+    if (files[active] !== f || mediaEl.dataset.src !== src) return;
     releaseMedia();
     // Linux: H.264/AAC dependem dos plugins do GStreamer (gst-libav) instalados.
-    show("message", `Não deu para mostrar este arquivo aqui. Use "Abrir no app padrão".`);
+    show("message", `${esc(why)} Use "Abrir no app padrão".`);
   };
   if (f.media === "image") {
     const img = new Image();
@@ -179,7 +183,7 @@ function renderMedia(f: OpenFile) {
     img.alt = "";
     img.title = "Clique para alternar entre ajustar e tamanho real";
     img.onload = () => done(`${img.naturalWidth}×${img.naturalHeight}`);
-    img.onerror = fail;
+    img.onerror = () => fail();
     img.addEventListener("click", () => mediaEl.classList.toggle("actual"));
     img.src = src;
     mediaEl.append(img);
@@ -187,11 +191,31 @@ function renderMedia(f: OpenFile) {
     const v = document.createElement("video");
     Object.assign(v, videoDefaults()); // abre já tocando, mudo
     v.onloadedmetadata = () => done(`${v.videoWidth}×${v.videoHeight} · ${duration(v.duration)}`);
-    v.onerror = fail;
-    v.src = src;
+    v.onerror = () => fail();
     mediaEl.append(v);
+    if (!videoViaBlob(navigator.userAgent)) v.src = src;
+    else void loadVideoBlob(src, v, fail);
   }
   if (!f.siblings) void loadSiblings(f);
+}
+
+/**
+ * Linux: lê o vídeo pelo midia:// e toca por uma URL `blob:` (o WebKitGTK não toca
+ * vídeo de esquema próprio). O arquivo vem inteiro, até o limite do midia.rs (64 MB).
+ */
+async function loadVideoBlob(src: string, v: HTMLVideoElement, fail: (why?: string) => void) {
+  try {
+    const r = await fetch(src);
+    if (r.status === 413) return fail("Vídeo grande demais para o preview (mais de 64 MB).");
+    if (!r.ok) return fail();
+    const b = await r.blob();
+    // Trocou de arquivo enquanto carregava: descarta.
+    if (mediaEl.dataset.src !== src) return;
+    mediaBlob = URL.createObjectURL(b);
+    v.src = mediaBlob;
+  } catch {
+    fail();
+  }
 }
 
 /** Formata segundos como m:ss (ou h:mm:ss). */

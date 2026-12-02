@@ -1,7 +1,7 @@
 // Rodar: node --test tests/
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mediaKind, mediaSiblings, stepMedia, videoDefaults } from "../src/media.ts";
+import { mediaKind, mediaSiblings, stepMedia, videoDefaults, videoViaBlob } from "../src/media.ts";
 
 const e = (name: string, dir = false) => ({ name, path: `/p/${name}`, dir });
 
@@ -51,4 +51,10 @@ test("videoDefaults: o vídeo toca sozinho ao abrir, sem som e com os controles 
   assert.equal(v.muted, true); // WebKit só deixa autoplay sem gesto se estiver mudo
   assert.equal(v.controls, true);
   assert.equal(v.playsInline, true);
+});
+
+test("videoViaBlob: só no Linux (WebKitGTK); macOS e celular tocam direto", () => {
+  assert.equal(videoViaBlob("Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/605.1.15 (KHTML, like Gecko)"), true);
+  assert.equal(videoViaBlob("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko)"), false);
+  assert.equal(videoViaBlob("Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/120 Mobile"), false);
 });

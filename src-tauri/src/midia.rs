@@ -19,6 +19,9 @@ use crate::config::Group;
 /// Nome do esquema registrado no WebView (`midia://localhost/...`).
 pub const SCHEME: &str = "midia";
 
+/// Origem da página do app (Linux e macOS), a única que pode ler as respostas.
+const APP_ORIGIN: &str = "tauri://localhost";
+
 /// Maior trecho enviado por resposta parcial. O WebView pede o resto em seguida;
 /// limitar evita carregar um vídeo inteiro na memória de uma vez.
 const CHUNK: u64 = 4 * 1024 * 1024;
@@ -211,11 +214,19 @@ fn base(code: StatusCode, mime: &str) -> tauri::http::response::Builder {
         // SVG aberto direto na URL executaria scripts embutidos; com isso, nada roda.
         .header(header::CONTENT_SECURITY_POLICY, "default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'none'")
         .header(header::CACHE_CONTROL, "no-cache")
+        // A página (tauri://localhost) é outra origem: o Linux lê o vídeo com fetch()
+        // para tocar por blob: (o WebKitGTK não toca vídeo de esquema próprio).
+        .header(header::ACCESS_CONTROL_ALLOW_ORIGIN, APP_ORIGIN)
 }
 
 /// Resposta de erro sem corpo.
 fn status(code: StatusCode) -> Response<Vec<u8>> {
-    Response::builder().status(code).body(Vec::new()).expect("status válido")
+    // Com a origem liberada também no erro, o fetch() do Linux lê o status (ex.: 413).
+    Response::builder()
+        .status(code)
+        .header(header::ACCESS_CONTROL_ALLOW_ORIGIN, APP_ORIGIN)
+        .body(Vec::new())
+        .expect("status válido")
 }
 
 #[cfg(test)]
@@ -441,6 +452,19 @@ mod tests {
     fn url_malformada_da_400() {
         let s = Sandbox::new();
         assert_eq!(serve(&s.groups, "GET", "/%ZZ.png", None).status(), StatusCode::BAD_REQUEST);
+    }
+
+    #[test]
+    fn libera_so_a_origem_do_app() {
+        let s = Sandbox::new();
+        let p = s.file("grupo/v.webm", b"x");
+        let r = serve(&s.groups, "GET", &url(&p), None);
+        assert_eq!(header(&r, header::ACCESS_CONTROL_ALLOW_ORIGIN), "tauri://localhost");
+        // Também no erro, para o fetch() ler o status.
+        let fora = s.file("fora.png", b"x");
+        let r = serve(&s.groups, "GET", &url(&fora), None);
+        assert_eq!(r.status(), StatusCode::FORBIDDEN);
+        assert_eq!(header(&r, header::ACCESS_CONTROL_ALLOW_ORIGIN), "tauri://localhost");
     }
 
     #[test]
