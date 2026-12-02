@@ -195,6 +195,7 @@ qualquer momento nas configurações (os celulares conectados precisam do link n
 | `Ctrl+Shift+C` / `Ctrl+Shift+V` | Copiar / colar |
 | `Ctrl+Shift+P` | Pull requests ⇄ terminais |
 | `Ctrl+Shift+B` / `Cmd+B` (macOS) | Abrir / fechar o painel de arquivos |
+| `←` / `→` (imagem ou vídeo aberto) | Mídia anterior / seguinte da mesma pasta |
 | `Ctrl+PageUp` / `Ctrl+PageDown` | Aba anterior / próxima |
 | `Ctrl+Tab` / `Ctrl+Shift+Tab` | Próxima / anterior aba do grupo; num grupo com uma aba só, volta ao terminal usado antes (mesmo de outro grupo) |
 | `Cmd+Enter` (macOS) | No Claude Code, envia já a mensagem na fila (o mesmo que `Ctrl+X Ctrl+S`) |

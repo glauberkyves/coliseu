@@ -5,6 +5,7 @@ mod codex;
 mod config;
 mod context;
 mod files;
+mod midia;
 mod gravacao;
 mod notify;
 mod navegador;
@@ -984,6 +985,21 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(state)
+        // Imagens e vídeos do visualizador de arquivos (ver midia.rs). Lê em outra thread
+        // para não travar a interface enquanto o vídeo carrega.
+        .register_asynchronous_uri_scheme_protocol(midia::SCHEME, |ctx, req, responder| {
+            let groups = ctx.app_handle().state::<AppState>().cfg.lock().groups.clone();
+            let method = req.method().as_str().to_owned();
+            let path = req.uri().path().to_owned();
+            let range = req
+                .headers()
+                .get(tauri::http::header::RANGE)
+                .and_then(|v| v.to_str().ok())
+                .map(str::to_owned);
+            tauri::async_runtime::spawn_blocking(move || {
+                responder.respond(midia::serve(&groups, &method, &path, range.as_deref()));
+            });
+        })
         .setup(|app| {
             if let (Some(p), Some(w)) = (config::profile(), app.get_webview_window("main")) {
                 let _ = w.set_title(&format!("Coliseu ({p})"));
