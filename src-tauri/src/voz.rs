@@ -30,7 +30,7 @@ use tauri::{AppHandle, Emitter};
 /// Pacote do motor publicado nas releases do Coliseu (compilado no CI a partir
 /// do código oficial do Piper; ver `.github/workflows/voz-motor.yml`).
 const MOTOR_URL: &str = "https://github.com/kaleben/coliseu/releases/download/voz-motor-1/coliseu-voz-motor-linux-x86_64.tar.gz";
-const MOTOR_SHA256: &str = "";
+const MOTOR_SHA256: &str = "fc66096c3bf7647a78ee95bd349c074e1d577076df6727516061564674f97342";
 /// Vozes: o repositório oficial do Piper.
 const VOZES_BASE: &str = "https://huggingface.co/rhasspy/piper-voices/resolve/main/";
 
