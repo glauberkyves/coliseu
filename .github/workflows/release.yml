@@ -6,7 +6,8 @@ name: release
 on:
   push:
     tags:
-      - "v*"
+      # Só versões (v0.8.1…): "v*" pegava também as tags voz-motor-*.
+      - "v[0-9]*"
 
 jobs:
   publish:
