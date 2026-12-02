@@ -2,6 +2,7 @@
 import { api, type Account, type CodexAccount, type Group, type Usage, type UsageWindow } from "./transport";
 import { claudeMark, icon, openaiMark } from "./icons";
 import { esc } from "./labels";
+import { t } from "./i18n";
 import { ativos, ligado, type EntradaRodape, type Recurso } from "./recursos";
 import { avisar, confirmar } from "./dialogos";
 
@@ -23,24 +24,24 @@ function projectsBlock(a: Account, active: boolean) {
   const mine = groups.filter((g) => g.account === a.id);
   const open = projectsOpen === a.id;
   const chip = (g: Group) => `<span class="proj-chip"><span class="proj-dot" style="background:${esc(g.color)}"></span>${esc(g.name)}</span>`;
-  const empty = active ? "Todos os projetos sem conta própria" : a.configDir ? "Associe a um projeto para usar" : "Nenhum projeto";
+  const empty = active ? t("Todos os projetos sem conta própria") : a.configDir ? t("Associe a um projeto para usar") : t("Nenhum projeto");
   const summary = mine.length ? mine.map(chip).join("") : `<span class="proj-empty">${empty}</span>`;
   const pick = open
     ? `<div class="proj-pick">${groups
         .map((g) => {
           const on = g.account === a.id;
           const other = g.account && !on ? accountById(g.account) : undefined;
-          return `<button type="button" class="proj-pill ${on ? "on" : ""}" data-group="${esc(g.id)}" aria-pressed="${on}"${other ? ` title="Hoje este projeto usa ${esc(shortName(other))}"` : ""}>
+          return `<button type="button" class="proj-pill ${on ? "on" : ""}" data-group="${esc(g.id)}" aria-pressed="${on}"${other ? ` title="${t("Hoje este projeto usa {name}", { name: esc(shortName(other)) })}"` : ""}>
             <span class="proj-dot" style="background:${esc(g.color)}"></span><span>${esc(g.name)}</span>
             ${on ? icon("check", 12) : other ? `<small>${esc(shortName(other))}</small>` : ""}</button>`;
         })
         .join("")}</div>
-      <p class="proj-hint">Os terminais desses projetos passam a usar ${esc(shortName(a))}.</p>`
+      <p class="proj-hint">${t("Os terminais desses projetos passam a usar {name}.", { name: esc(shortName(a)) })}</p>`
     : "";
   return `<div class="proj ${open ? "open" : ""}">
-    <div class="proj-row">${icon("folder", 13)}<span class="proj-label">${active ? "Global" : "Projetos"}</span>
+    <div class="proj-row">${icon("folder", 13)}<span class="proj-label">${active ? t("Global") : t("Projetos")}</span>
       <div class="proj-chips">${summary}</div>
-      <button class="btn sm" data-act="projects">${open ? "Concluir" : "Escolher"}</button></div>${pick}</div>`;
+      <button class="btn sm" data-act="projects">${open ? t("Concluir") : t("Escolher")}</button></div>${pick}</div>`;
 }
 export const accountById = (id?: string | null) => accounts.find((a) => a.id === id);
 
@@ -64,10 +65,10 @@ async function refreshCodex(force = false) {
 }
 
 function codexBlock(verbose: boolean) {
-  if (!codex?.loggedIn) return verbose ? `<div class="acc-err">Codex não está logado (rode <code>codex login</code>).</div>` : "";
-  if (!codex.fiveHour && !codex.weekly) return `<div class="acc-err">sem uso registrado ainda</div>`;
-  const note = codex.updatedAt ? `<div class="acc-stale">atualizado ${age(codex.updatedAt)}</div>` : "";
-  return bar("5h", codex.fiveHour) + bar("sem", codex.weekly) + (verbose ? note : "");
+  if (!codex?.loggedIn) return verbose ? `<div class="acc-err">${t("Codex não está logado (rode <code>codex login</code>).")}</div>` : "";
+  if (!codex.fiveHour && !codex.weekly) return `<div class="acc-err">${t("sem uso registrado ainda")}</div>`;
+  const note = codex.updatedAt ? `<div class="acc-stale">${t("atualizado {age}", { age: age(codex.updatedAt) })}</div>` : "";
+  return bar("5h", codex.fiveHour) + bar(t("sem"), codex.weekly) + (verbose ? note : "");
 }
 
 function renderCodexCard(el: HTMLElement) {
@@ -146,7 +147,7 @@ export function bar(label: string, w?: UsageWindow | null, cls = "") {
   if (!w) return `<div class="ubar empty"><span class="ul ${cls}">${esc(label)}</span><span class="track"><i></i></span><span class="up">—</span></div>`;
   const p = Math.round(w.percent);
   const r = resetIn(w.resetsAt);
-  return `<div class="ubar ${level(p)}" title="${esc(label)}: ${p}% usado${r ? ` · renova em ${r}` : ""}">
+  return `<div class="ubar ${level(p)}" title="${esc(label)}: ${t("{p}% usado", { p })}${r ? ` · ${t("renova em {time}", { time: r })}` : ""}">
     <span class="ul ${cls}">${esc(label)}</span>
     <span class="track"><i style="width:${Math.min(100, p)}%"></i></span>
     <span class="up">${p}%</span>${r ? `<span class="ur">${r}</span>` : ""}</div>`;
@@ -154,20 +155,20 @@ export function bar(label: string, w?: UsageWindow | null, cls = "") {
 
 export function age(ms: number) {
   const m = Math.round((Date.now() - ms) / 60000);
-  if (m < 1) return "agora";
-  if (m < 60) return `há ${m}min`;
-  return `há ${Math.floor(m / 60)}h${String(m % 60).padStart(2, "0")}`;
+  if (m < 1) return t("agora");
+  if (m < 60) return t("há {m}min", { m });
+  return t("há {h}h{m}", { h: Math.floor(m / 60), m: String(m % 60).padStart(2, "0") });
 }
 
 /** Barras sempre que houver números (mesmo antigos); erro só se nunca houve dado. */
 function usageBlock(u?: Usage, verbose = false) {
   const hasData = !!(u?.fiveHour || u?.sevenDay);
   if (!hasData) {
-    if (!u) return `<div class="acc-err">carregando uso…</div>`;
-    return `<div class="acc-err" title="${esc(u.error ?? "")}">${verbose ? esc(u.error ?? "uso indisponível") : "uso indisponível"}</div>`;
+    if (!u) return `<div class="acc-err">${t("carregando uso…")}</div>`;
+    return `<div class="acc-err" title="${esc(u.error ?? "")}">${verbose ? esc(u.error ?? t("uso indisponível")) : t("uso indisponível")}</div>`;
   }
   const note = u!.stale
-    ? `<div class="acc-stale" title="${esc(u!.error ?? "dado em cache")}">atualizado ${age(u!.fetchedAt)}${verbose && u!.error ? ` · ${esc(u!.error)}` : ""}</div>`
+    ? `<div class="acc-stale" title="${esc(u!.error ?? t("dado em cache"))}">${t("atualizado {age}", { age: age(u!.fetchedAt) })}${verbose && u!.error ? ` · ${esc(u!.error)}` : ""}</div>`
     : "";
   const extra = u!.models ?? [];
   const cls = extra.length ? "wide" : "";
@@ -195,7 +196,7 @@ export function peak(...ws: (UsageWindow | null | undefined)[]) {
 }
 
 function footHead(mark: string, name: string, plan: string | null | undefined, active: boolean, p: number | null) {
-  return `<div class="acc-head">${mark}<span class="acc-name">${esc(name)}</span>${active ? `<span class="acc-dot" title="Conta ativa"></span>` : ""}
+  return `<div class="acc-head">${mark}<span class="acc-name">${esc(name)}</span>${active ? `<span class="acc-dot" title="${t("Conta ativa")}"></span>` : ""}
     ${plan ? `<span class="acc-plan">${esc(plan)}</span>` : ""}
     ${footCollapsed ? `<span class="acc-peak ${p == null ? "" : level(p)}">${p == null ? "—" : `${p}%`}</span>` : ""}</div>`;
 }
@@ -228,10 +229,10 @@ function renderFooter() {
     .join("");
   $footer().classList.toggle("collapsed", footCollapsed);
   $footer().innerHTML = `
-    <div class="foot-top"><span>Contas</span><span class="acc-switch">${icon("swap", 13)}</span>
-      <button class="icon foot-toggle" data-act="foot-toggle" title="${footCollapsed ? "Mostrar o uso" : "Recolher"}">${icon(footCollapsed ? "chevronRight" : "chevronDown", 14)}</button></div>
-    <div class="foot-list">${claude || `<div class="acc-err">nenhuma conta</div>`}${extras}</div>`;
-  $footer().title = a ? `${a.label} — clique para gerenciar contas` : "Contas";
+    <div class="foot-top"><span>${t("Contas")}</span><span class="acc-switch">${icon("swap", 13)}</span>
+      <button class="icon foot-toggle" data-act="foot-toggle" title="${footCollapsed ? t("Mostrar o uso") : t("Recolher")}">${icon(footCollapsed ? "chevronRight" : "chevronDown", 14)}</button></div>
+    <div class="foot-list">${claude || `<div class="acc-err">${t("nenhuma conta")}</div>`}${extras}</div>`;
+  $footer().title = a ? t("{label} — clique para gerenciar contas", { label: a.label }) : t("Contas");
 }
 
 // ---------- Leitura/ações para outras telas (app no celular) ----------
@@ -299,13 +300,13 @@ function renderModalBody() {
             <b>${esc(shortName(a))}</b>${a.plan ? ` <span class="acc-plan">${esc(a.plan)}</span>` : ""}
             <small>${esc(a.label)}${a.orgName ? ` · ${esc(a.orgName)}` : ""}</small>
           </div>
-          <button class="icon" data-act="alias" title="Apelido">${icon("pencil", 14)}</button>
-          ${active ? "" : `<button class="icon" data-act="remove" title="Remover conta do Coliseu">${icon("trash", 14)}</button>`}
+          <button class="icon" data-act="alias" title="${t("Apelido")}">${icon("pencil", 14)}</button>
+          ${active ? "" : `<button class="icon" data-act="remove" title="${t("Remover conta do Coliseu")}">${icon("trash", 14)}</button>`}
           ${active
-            ? `<span class="acc-active">${icon("check", 13)} Ativa</span>`
+            ? `<span class="acc-active">${icon("check", 13)} ${t("Ativa")}</span>`
             : a.configDir
-              ? `<span class="acc-dir" title="Pasta própria do Claude: escolha por grupo ou por terminal">${esc(homeTilde(a.configDir))}</span>`
-              : `<button class="btn sm" data-act="use">Usar</button>`}
+              ? `<span class="acc-dir" title="${t("Pasta própria do Claude: escolha por grupo ou por terminal")}">${esc(homeTilde(a.configDir))}</span>`
+              : `<button class="btn sm" data-act="use">${t("Usar")}</button>`}
         </div>
         <div class="acc-bars">${usageBlock(u, true)}</div>
         ${projectsBlock(a, active)}
@@ -321,7 +322,7 @@ let flowId: string | null = null;
 function renderAddIdle() {
   flowId = null;
   const box = document.querySelector<HTMLElement>("#acc-add");
-  if (box) box.innerHTML = `<button class="btn ghost" data-act="add">${icon("plus", 15)} Adicionar conta</button>`;
+  if (box) box.innerHTML = `<button class="btn ghost" data-act="add">${icon("plus", 15)} ${t("Adicionar conta")}</button>`;
 }
 
 async function startLogin() {
@@ -331,16 +332,16 @@ async function startLogin() {
   flowId = id;
   api.openUrl(url);
   box.innerHTML = `<div class="login-box">
-    <b>Adicionar conta</b>
+    <b>${t("Adicionar conta")}</b>
     <ol>
-      <li>No navegador, entre na conta do Claude que quer adicionar e clique em <b>Autorizar</b>.
-        <button class="link" data-act="reopen">Abrir de novo</button></li>
-      <li>Copie o código que a página mostrar e cole aqui:</li>
+      <li>${t("No navegador, entre na conta do Claude que quer adicionar e clique em <b>Autorizar</b>.")}
+        <button class="link" data-act="reopen">${t("Abrir de novo")}</button></li>
+      <li>${t("Copie o código que a página mostrar e cole aqui:")}</li>
     </ol>
-    <input id="login-code" class="code" placeholder="Cole o código aqui" autocomplete="off" spellcheck="false" />
+    <input id="login-code" class="code" placeholder="${t("Cole o código aqui")}" autocomplete="off" spellcheck="false" />
     <div class="login-err"></div>
-    <div class="actions"><button data-act="cancel-add">Cancelar</button><span class="spacer"></span>
-      <button class="primary" data-act="finish">Concluir</button></div>
+    <div class="actions"><button data-act="cancel-add">${t("Cancelar")}</button><span class="spacer"></span>
+      <button class="primary" data-act="finish">${t("Concluir")}</button></div>
   </div>`;
   const input = box.querySelector<HTMLInputElement>("#login-code")!;
   input.onkeydown = (e) => {
@@ -360,7 +361,7 @@ async function finishLogin() {
   if (!code) return void input.focus();
   if (btn) {
     btn.disabled = true;
-    btn.textContent = "Concluindo…";
+    btn.textContent = t("Concluindo…");
   }
   try {
     const acc = await api.accountLoginFinish(flowId, code);
@@ -373,7 +374,7 @@ async function finishLogin() {
     if (errEl) errEl.textContent = String(e);
     if (btn) {
       btn.disabled = false;
-      btn.textContent = "Concluir";
+      btn.textContent = t("Concluir");
     }
   }
 }
@@ -382,15 +383,15 @@ export async function openAccounts() {
   const root = document.querySelector<HTMLElement>("#modal-root")!;
   modalOpen = true;
   root.innerHTML = `<div class="backdrop"><div class="modal accounts" tabindex="-1">
-    <div class="shead"><h3>Contas</h3>
-      <span class="mtools"><button class="icon" data-act="refresh" title="Atualizar uso agora">${icon("refresh", 15)}</button>
-      <button class="icon" data-act="close" title="Fechar (Esc)">${icon("x", 16)}</button></span></div>
-    <p class="hint">“Usar” troca a conta global: vale para todo <code>claude</code> novo, dentro e fora do Coliseu.
-      Em “Projetos”, associe uma conta a grupos: os terminais deles passam a usar essa conta (os fixados em outra conta não mudam).
-      Contas com pasta própria (como <code>~/.claude-trabalho</code>) só valem associadas.</p>
+    <div class="shead"><h3>${t("Contas")}</h3>
+      <span class="mtools"><button class="icon" data-act="refresh" title="${t("Atualizar uso agora")}">${icon("refresh", 15)}</button>
+      <button class="icon" data-act="close" title="${t("Fechar (Esc)")}">${icon("x", 16)}</button></span></div>
+    <p class="hint">${t("“Usar” troca a conta global: vale para todo <code>claude</code> novo, dentro e fora do Coliseu.")}
+      ${t("Em “Projetos”, associe uma conta a grupos: os terminais deles passam a usar essa conta (os fixados em outra conta não mudam).")}
+      ${t("Contas com pasta própria (como <code>~/.claude-trabalho</code>) só valem associadas.")}</p>
     <h4 class="sec">Claude</h4>
     <div id="acc-list"></div>
-    <div id="acc-add"><button class="btn ghost" data-act="add">${icon("plus", 15)} Adicionar conta</button></div>
+    <div id="acc-add"><button class="btn ghost" data-act="add">${icon("plus", 15)} ${t("Adicionar conta")}</button></div>
     ${ativos()
       .filter((r) => r.contas)
       .map((r) => `<h4 class="sec">${esc(r.contas!.titulo)}</h4><div data-contas="${esc(r.id)}"></div>`)
@@ -439,7 +440,7 @@ export async function openAccounts() {
     if (act === "finish") return void finishLogin();
     if (act === "remove" && id) {
       const a = accountById(id);
-      if (!(await confirmar(`Remover <b>${esc(a?.label ?? "esta conta")}</b> do Coliseu?\n\nAs credenciais salvas desta conta serão apagadas (a conta em si não é afetada; dá para adicionar de novo depois).`, "Remover"))) return;
+      if (!(await confirmar(t("Remover <b>{name}</b> do Coliseu?\n\nAs credenciais salvas desta conta serão apagadas (a conta em si não é afetada; dá para adicionar de novo depois).", { name: esc(a?.label ?? t("esta conta")) }), t("Remover")))) return;
       try {
         const st = await api.accountRemove(id);
         accounts = st.accounts;
@@ -456,7 +457,7 @@ export async function openAccounts() {
       try {
         await switchAccount(id);
       } catch (err) {
-        void avisar(`Falha ao trocar conta: ${err}`);
+        void avisar(t("Falha ao trocar conta: {error}", { error: String(err) }));
       }
     }
     if (act === "alias" && id) {
