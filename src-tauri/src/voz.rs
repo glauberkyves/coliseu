@@ -230,7 +230,11 @@ impl Piper {
             return Err("motor de voz parou".into());
         }
         let p = PathBuf::from(s.trim());
-        if p.is_file() { Ok(p) } else { Err(format!("motor de voz não gerou o áudio ({})", s.trim())) }
+        if !p.is_file() {
+            return Err(format!("motor de voz não gerou o áudio ({})", s.trim()));
+        }
+        normalizar_wav(&p)?;
+        Ok(p)
     }
 }
 
@@ -239,6 +243,67 @@ impl Drop for Piper {
         let _ = self.filho.kill();
         let _ = self.filho.wait();
     }
+}
+
+/// Como o Piper em Python (a referência das vozes): leva o pico da frase a 1,0
+/// e grava em PCM de 16 bits. O programa em C++ entrega float sem normalizar,
+/// com metade do volume.
+fn normalizar_wav(p: &Path) -> Result<(), String> {
+    let b = fs::read(p).map_err(|e| e.to_string())?;
+    let (taxa, amostras) = ler_wav(&b).ok_or("WAV do motor de voz inválido")?;
+    let pico = amostras.iter().fold(0f32, |m, x| m.max(x.abs()));
+    let escala = if pico < 1e-8 { 0.0 } else { 1.0 / pico };
+    fs::write(p, wav_pcm16(taxa, amostras.iter().map(|x| (x * escala).clamp(-1.0, 1.0)))).map_err(|e| e.to_string())
+}
+
+/// WAV mono (float 32 ou PCM 16) → taxa e amostras em -1..1.
+fn ler_wav(b: &[u8]) -> Option<(u32, Vec<f32>)> {
+    if b.len() < 12 || &b[..4] != b"RIFF" || &b[8..12] != b"WAVE" {
+        return None;
+    }
+    let u16_ = |i: usize| Some(u16::from_le_bytes(b.get(i..i + 2)?.try_into().ok()?));
+    let u32_ = |i: usize| Some(u32::from_le_bytes(b.get(i..i + 4)?.try_into().ok()?));
+    let (mut i, mut fmt, mut dados) = (12usize, None, None);
+    while i + 8 <= b.len() {
+        let tam = u32_(i + 4)? as usize;
+        let corpo = b.get(i + 8..(i + 8 + tam).min(b.len()))?;
+        match &b[i..i + 4] {
+            b"fmt " => fmt = Some((u16_(i + 8)?, u16_(i + 10)?, u32_(i + 12)?, u16_(i + 22)?)),
+            b"data" => dados = Some(corpo),
+            _ => {}
+        }
+        i += 8 + tam + (tam & 1);
+    }
+    let (tipo, canais, taxa, bits) = fmt?;
+    let dados = dados?;
+    if canais != 1 {
+        return None;
+    }
+    let amostras = match (tipo, bits) {
+        (3, 32) => dados.chunks_exact(4).map(|c| f32::from_le_bytes(c.try_into().unwrap())).collect(),
+        (1, 16) => dados.chunks_exact(2).map(|c| i16::from_le_bytes(c.try_into().unwrap()) as f32 / 32768.0).collect(),
+        _ => return None,
+    };
+    Some((taxa, amostras))
+}
+
+fn wav_pcm16(taxa: u32, amostras: impl Iterator<Item = f32>) -> Vec<u8> {
+    let pcm: Vec<u8> = amostras.flat_map(|x| ((x * 32767.0).round() as i16).to_le_bytes()).collect();
+    let mut w = Vec::with_capacity(44 + pcm.len());
+    w.extend_from_slice(b"RIFF");
+    w.extend_from_slice(&(36 + pcm.len() as u32).to_le_bytes());
+    w.extend_from_slice(b"WAVEfmt ");
+    w.extend_from_slice(&16u32.to_le_bytes());
+    w.extend_from_slice(&1u16.to_le_bytes()); // PCM
+    w.extend_from_slice(&1u16.to_le_bytes()); // mono
+    w.extend_from_slice(&taxa.to_le_bytes());
+    w.extend_from_slice(&(taxa * 2).to_le_bytes());
+    w.extend_from_slice(&2u16.to_le_bytes());
+    w.extend_from_slice(&16u16.to_le_bytes());
+    w.extend_from_slice(b"data");
+    w.extend_from_slice(&(pcm.len() as u32).to_le_bytes());
+    w.extend_from_slice(&pcm);
+    w
 }
 
 // ---------- Fila de fala ----------
@@ -270,8 +335,9 @@ fn avisar(app: &AppHandle, falando: bool, term: Option<String>, erro: Option<Str
     let _ = app.emit("voz", Aviso { falando, term, erro });
 }
 
-/// Divide o texto em frases curtas (uma por linha para o motor): a primeira toca
-/// enquanto a próxima é gerada.
+/// Divide o texto em frases (uma por linha para o motor): a primeira toca
+/// enquanto a próxima é gerada. Só corta no fim da frase (. ! ?), como o Piper
+/// em Python: cortar em ":" ou ";" muda a entonação.
 pub fn frases(texto: &str) -> Vec<String> {
     let mut out = vec![];
     for linha in texto.lines().map(str::trim).filter(|l| !l.is_empty()) {
@@ -279,7 +345,7 @@ pub fn frases(texto: &str) -> Vec<String> {
         let cs: Vec<char> = linha.chars().collect();
         for (i, &c) in cs.iter().enumerate() {
             atual.push(c);
-            let fim = matches!(c, '.' | '!' | '?' | ';' | ':') && cs.get(i + 1).is_none_or(|n| n.is_whitespace());
+            let fim = matches!(c, '.' | '!' | '?' | '…') && cs.get(i + 1).is_none_or(|n| n.is_whitespace());
             if fim && atual.trim().chars().count() >= 12 {
                 out.push(atual.trim().to_owned());
                 atual.clear();
@@ -807,7 +873,7 @@ mod tests {
     #[test]
     fn frases_curtas_por_linha() {
         let f = frases("Boa tarde. Terminei os testes: dois falharam.\n\nQuer que eu corrija? Sim.");
-        assert_eq!(f, vec!["Boa tarde. Terminei os testes:", "dois falharam.", "Quer que eu corrija?", "Sim."]);
+        assert_eq!(f, vec!["Boa tarde. Terminei os testes: dois falharam.", "Quer que eu corrija?", "Sim."]);
         // Ponto no meio de número/arquivo não corta.
         assert_eq!(frases("Versão 0.8.1 publicada hoje."), vec!["Versão 0.8.1 publicada hoje."]);
         assert!(frases("  \n \n").is_empty());
@@ -832,6 +898,37 @@ mod tests {
         assert!(vale(g));
         parar();
         assert!(!vale(g));
+    }
+
+    #[test]
+    fn normaliza_como_o_piper_em_python() {
+        // WAV float 32 (o que o motor entrega), pico 0,5 → PCM 16 com pico no máximo.
+        let amostras = [0.0f32, 0.25, -0.5, 0.1];
+        let dados: Vec<u8> = amostras.iter().flat_map(|x| x.to_le_bytes()).collect();
+        let mut w = b"RIFF\0\0\0\0WAVEfmt ".to_vec();
+        w.extend_from_slice(&16u32.to_le_bytes());
+        for v in [3u16, 1] {
+            w.extend_from_slice(&v.to_le_bytes());
+        }
+        w.extend_from_slice(&22050u32.to_le_bytes());
+        w.extend_from_slice(&(22050u32 * 4).to_le_bytes());
+        w.extend_from_slice(&4u16.to_le_bytes());
+        w.extend_from_slice(&32u16.to_le_bytes());
+        w.extend_from_slice(b"LIST\x02\0\0\0ab"); // pedaço desconhecido no meio
+        w.extend_from_slice(b"data");
+        w.extend_from_slice(&(dados.len() as u32).to_le_bytes());
+        w.extend_from_slice(&dados);
+        let p = std::env::temp_dir().join(format!("coliseu-voz-norm-{}.wav", std::process::id()));
+        fs::write(&p, &w).unwrap();
+        normalizar_wav(&p).unwrap();
+        let (taxa, x) = ler_wav(&fs::read(&p).unwrap()).unwrap();
+        let _ = fs::remove_file(&p);
+        assert_eq!(taxa, 22050);
+        let i: Vec<i32> = x.iter().map(|v| (v * 32768.0).round() as i32).collect();
+        assert_eq!(i, vec![0, 16384, -32767, 6553]);
+        // Silêncio não divide por zero.
+        let s = wav_pcm16(22050, [0.0f32; 3].into_iter());
+        assert_eq!(ler_wav(&s).unwrap().1, vec![0.0; 3]);
     }
 
     #[test]
@@ -926,6 +1023,17 @@ mod tests {
         let mut p = Piper::abrir(&id, 1.12).unwrap();
         let a = p.sintetizar("Boa tarde. Terminei de rodar os testes.").unwrap();
         let b = p.sintetizar("Quer que eu corrija?").unwrap();
+        // Amostra para ouvir: o mesmo caminho do app (frases, motor, normalização).
+        if let Some(dir) = std::env::var_os("COLISEU_TESTE_AMOSTRA") {
+            let texto = "Boa tarde. Terminei de rodar os testes: dois falharam no cálculo do frete. Já sei o motivo. Quer que eu corrija?";
+            let mut tudo = vec![];
+            for f in frases(texto) {
+                let w = p.sintetizar(&f).unwrap();
+                tudo.extend(ler_wav(&fs::read(&w).unwrap()).unwrap().1);
+                let _ = fs::remove_file(w);
+            }
+            fs::write(PathBuf::from(dir).join("amostra-app.wav"), wav_pcm16(22050, tudo.into_iter())).unwrap();
+        }
         for w in [&a, &b] {
             let tam = fs::metadata(w).unwrap().len();
             assert!(tam > 20_000, "{w:?}: {tam}");

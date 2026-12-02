@@ -10,8 +10,10 @@
 #        espeak-ng usado na compilação, publicado junto pela GPL).
 set -euo pipefail
 
-PIPER_TAG=v1.8.0
-PIPER_COMMIT=639388b6317fc4731e91d53da42aea68fd4166ff
+# Piper 1.8 + as correções de novembro/2026 (ainda sem versão nova): a 1.8.0
+# lê as vozes novas (com "vowel_clusters": eɪ, aɪ, oʊ…) caractere por caractere
+# e pronuncia diferente da referência em Python. Commit fixo do main:
+PIPER_COMMIT=de58f1d636f8b4f9cc839f67a34e45f45b6e7fa7
 ORT_VERSAO=1.22.0
 # Pacote NuGet oficial da Microsoft (o link das releases do GitHub não existe mais).
 ORT_URL="https://api.nuget.org/v3-flatcontainer/microsoft.ml.onnxruntime/${ORT_VERSAO}/microsoft.ml.onnxruntime.${ORT_VERSAO}.nupkg"
@@ -23,11 +25,23 @@ W=$(realpath -m "${1:?pasta de trabalho}")
 mkdir -p "$W"
 cd "$W"
 
-# 1. Código do Piper, conferindo o commit da tag.
-if [ ! -d piper-src ]; then
-  git clone -q --depth 1 --branch "$PIPER_TAG" https://github.com/OHF-Voice/piper1-gpl.git piper-src
+# 1. Código do Piper, no commit fixo.
+if [ "$(git -C piper-src rev-parse HEAD 2>/dev/null)" != "$PIPER_COMMIT" ]; then
+  rm -rf piper-src && mkdir piper-src
+  git -C piper-src init -q
+  git -C piper-src fetch -q --depth 1 https://github.com/OHF-Voice/piper1-gpl.git "$PIPER_COMMIT"
+  git -C piper-src checkout -q FETCH_HEAD
 fi
 [ "$(git -C piper-src rev-parse HEAD)" = "$PIPER_COMMIT" ] || { echo "commit do Piper diferente do esperado" >&2; exit 1; }
+
+# 1b. espeak-ng: o mesmo commit que o Piper em Python usa (a referência das
+# vozes). O libpiper ainda aponta para um de 2025, que pronuncia diferente
+# ("dʒy" em vez de "dʒɪ", "ə" a mais), e a voz sai bem diferente.
+ESPEAK_ANTIGO=212928b394a96e8fd2096616bfd54e17845c48f6
+ESPEAK_COMMIT=724808c5a83f9ef95fdd0db886ba7ba537ff224a
+grep -q "$ESPEAK_COMMIT" piper-src/CMakeLists.txt || { echo "o Piper em Python mudou de espeak-ng: revise" >&2; exit 1; }
+sed -i "s/$ESPEAK_ANTIGO/$ESPEAK_COMMIT/" piper-src/libpiper/CMakeLists.txt
+grep -q "$ESPEAK_COMMIT" piper-src/libpiper/CMakeLists.txt || { echo "não deu para trocar o espeak-ng do libpiper" >&2; exit 1; }
 
 # 2. onnxruntime (cabeçalhos + .so de Linux x64), conferindo o SHA-256.
 if [ ! -f ort/lib/libonnxruntime.so ]; then
@@ -70,11 +84,12 @@ cp "$W/ort/licencas/ThirdPartyNotices.txt" "$P/licencas/onnxruntime-ThirdPartyNo
 cat > "$P/FONTE.txt" <<EOF
 Motor de voz do Coliseu — programa à parte, chamado pelo Coliseu por fora.
 
-Piper ${PIPER_TAG} (GPL-3.0-or-later)
+Piper 1.8 + correções do main (GPL-3.0-or-later)
   código: https://github.com/OHF-Voice/piper1-gpl/tree/${PIPER_COMMIT}
   compilado de libpiper/ sem mudanças.
-espeak-ng (GPL-3.0-or-later), commit fixado no libpiper/CMakeLists.txt acima:
-  https://github.com/espeak-ng/espeak-ng
+espeak-ng (GPL-3.0-or-later), commit ${ESPEAK_COMMIT} (o mesmo do Piper em Python;
+  o libpiper/CMakeLists.txt foi trocado para ele):
+  https://github.com/espeak-ng/espeak-ng/tree/${ESPEAK_COMMIT}
 onnxruntime ${ORT_VERSAO} (MIT), pacote NuGet Microsoft.ML.OnnxRuntime:
   ${ORT_URL}
 Como montar este pacote: scripts/voz-motor.sh no repositório do Coliseu.
