@@ -1,5 +1,5 @@
 // Tela "Pull requests": minhas PRs abertas no GitHub, com o que está esperando por mim.
-import { api, type PrState, type PullRequest } from "./transport";
+import { api, type Group, type PrState, type PullRequest } from "./transport";
 import { settings } from "./settings";
 import { icon } from "./icons";
 import { esc } from "./labels";
@@ -9,6 +9,44 @@ let state: PrState = { generatedAt: 0, prs: [], errors: [], refreshing: false };
 let onChange: () => void = () => {};
 let pollTimer = 0;
 let shouldNotify: (title: string, body: string) => void = () => {};
+let groupsOf: () => Group[] = () => [];
+let repoGroups: Record<string, string> = {};
+let filter = readFilter();
+
+const OTHER = "_other";
+
+function readFilter() {
+  try {
+    return localStorage.getItem("coliseu.prs.filter") ?? "all";
+  } catch {
+    return "all";
+  }
+}
+
+function saveFilter(v: string) {
+  try {
+    localStorage.setItem("coliseu.prs.filter", v);
+  } catch {
+    return;
+  }
+}
+
+const groupIdOf = (p: PullRequest) => repoGroups[`${p.org}/${p.repo}`.toLowerCase()];
+const groupOf = (p: PullRequest) => {
+  const id = groupIdOf(p);
+  return id ? groupsOf().find((g) => g.id === id) : undefined;
+};
+
+export function setPrGroups(fn: () => Group[]) {
+  groupsOf = fn;
+  void loadRepoGroups();
+}
+
+export async function loadRepoGroups() {
+  if (!api.prsRepoGroups) return;
+  repoGroups = await api.prsRepoGroups().catch(() => repoGroups);
+  render();
+}
 
 /** Contador "aguardando você" para a sidebar. */
 export const waitingCount = () => state.prs.filter((p) => p.action === "waiting_me").length;
@@ -51,7 +89,13 @@ export const recursoPrs: Recurso = {
     abrir: alternar,
   },
   atalhos: { KeyP: alternar },
-  tela: { id: "prs", abrir: () => render() },
+  tela: {
+    id: "prs",
+    abrir: () => {
+      render();
+      void loadRepoGroups(); // pastas dos grupos podem ter mudado
+    },
+  },
   ligar(h) {
     rhost = h;
     void poll(false);
@@ -73,6 +117,7 @@ async function poll(force: boolean) {
     const finished = next.generatedAt !== state.generatedAt && !next.refreshing;
     if (finished && state.generatedAt) detectChanges(state.prs, next.prs, next.errors);
     state = next;
+    if (finished) await loadRepoGroups();
     render();
     onChange();
     // Enquanto busca, pergunta de novo em instantes.
@@ -176,7 +221,7 @@ function prCard(p: PullRequest) {
         </span>
       </div>
       <div class="pr-meta">
-        <span class="pr-repo">${esc(p.repo)} <b>#${p.number}</b></span>
+        ${groupBadge(p)}<span class="pr-repo">${esc(p.repo)} <b>#${p.number}</b></span>
         <span class="pr-branch">${icon("branch", 12)}<code>${esc(p.branch)}</code> → <code>${esc(p.base)}</code></span>
       </div>
       <div class="pr-chips">
@@ -188,6 +233,30 @@ function prCard(p: PullRequest) {
   </article>`;
 }
 
+function groupBadge(p: PullRequest) {
+  if (filter !== "all") return "";
+  const g = groupOf(p);
+  return g ? `<span class="pr-group"><span class="proj-dot" style="background:${esc(g.color)}"></span>${esc(g.name)}</span>` : "";
+}
+
+function filterChips(all: PullRequest[]) {
+  if (!api.prsRepoGroups || !all.length) return "";
+  const counts = new Map<string, number>();
+  for (const p of all) {
+    const k = groupOf(p)?.id ?? OTHER;
+    counts.set(k, (counts.get(k) ?? 0) + 1);
+  }
+  const groups = groupsOf().filter((g) => counts.has(g.id));
+  if (filter !== "all" && !counts.has(filter)) filter = "all";
+  const chip = (k: string, label: string, n: number, dot = "") =>
+    `<button class="run-group ${filter === k ? "on" : ""}" data-filter="${esc(k)}">${dot}${label}<small>${n}</small></button>`;
+  return `<div class="pr-filters">${[
+    chip("all", "Todas", all.length),
+    ...groups.map((g) => chip(g.id, esc(g.name), counts.get(g.id)!, `<span class="proj-dot" style="background:${esc(g.color)}"></span>`)),
+    counts.has(OTHER) ? chip(OTHER, "Outros repositórios", counts.get(OTHER)!, icon("folderClosed", 12)) : "",
+  ].join("")}</div>`;
+}
+
 function section(title: string, prs: PullRequest[], tone: string) {
   if (!prs.length) return "";
   return `<section class="pr-sec"><h4 class="${tone}">${esc(title)} <span>${prs.length}</span></h4>${prs.map(prCard).join("")}</section>`;
@@ -196,15 +265,19 @@ function section(title: string, prs: PullRequest[], tone: string) {
 export function render() {
   const root = document.querySelector<HTMLElement>("#prs-view");
   if (!root) return;
-  const prs = state.prs;
+  const all = state.prs;
+  const chips = filterChips(all);
+  const prs = filter === "all" ? all : all.filter((p) => (groupOf(p)?.id ?? OTHER) === filter);
   const when = state.generatedAt ? new Date(state.generatedAt).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" }) : "—";
   const waiting = prs.filter((p) => p.action === "waiting_me");
+  const waitingAll = all.filter((p) => p.action === "waiting_me");
   const reviewer = prs.filter((p) => p.action === "waiting_reviewer");
   const rest = prs.filter((p) => p.action === "none");
 
   let body: string;
   if (!ligado("prs")) body = `<div class="pr-empty">Pull requests desligadas em Configurações → Recursos.</div>`;
-  else if (!prs.length) body = `<div class="pr-empty">${state.refreshing ? `${icon("loader", 18, "spin")} buscando suas PRs…` : "Nenhuma PR aberta sua."}</div>`;
+  else if (!all.length) body = `<div class="pr-empty">${state.refreshing ? `${icon("loader", 18, "spin")} buscando suas PRs…` : "Nenhuma PR aberta sua."}</div>`;
+  else if (!prs.length) body = `<div class="pr-empty">Nenhuma PR aberta neste filtro.</div>`;
   else
     body =
       section("Aguardando você", waiting, "t-bad") +
@@ -216,7 +289,7 @@ export function render() {
       <button class="icon drawer-btn" data-act="menu" title="Menu">${icon("menu", 18)}</button>
       <div class="pr-title-box">
         <h2>${icon("pr", 18)} Pull requests</h2>
-        <div class="pr-sub">${prs.length} abertas · <b class="${waiting.length ? "t-bad" : ""}">${waiting.length} aguardando você</b> ·
+        <div class="pr-sub">${all.length} abertas · <b class="${waitingAll.length ? "t-bad" : ""}">${waitingAll.length} aguardando você</b> ·
           ${state.refreshing ? "atualizando…" : `atualizado às ${when}`} · ${esc(settings.prs.orgs.join(", ") || "todas as organizações")}</div>
       </div>
       <div class="pr-actions">
@@ -226,6 +299,7 @@ export function render() {
       </div>
     </header>
     ${state.errors.length ? `<div class="pr-errors">${icon("circleX", 14)} ${esc(state.errors.join(" | "))}</div>` : ""}
+    ${chips}
     <div class="pr-list">${body}</div>`;
 }
 
@@ -242,12 +316,18 @@ export function bindPrsView(clipboard: (t: string) => Promise<void>, onBack: () 
       setTimeout(() => (copy.innerHTML = icon("copy", 14)), 1200);
       return;
     }
+    const f = t.closest<HTMLElement>("[data-filter]")?.dataset.filter;
+    if (f) {
+      filter = f;
+      saveFilter(f);
+      return render();
+    }
     const act = t.closest<HTMLElement>("[data-act]")?.dataset.act;
     if (act === "back") return onBack();
     if (act === "menu") return onMenu();
     if (act === "refresh") refreshPrsNow();
     if (act === "copy-all") {
-      await clipboard(state.prs.map((p) => `${p.url} · ${p.repo} · ${p.branch}`).join("\n"));
+      await clipboard((filter === "all" ? state.prs : state.prs.filter((p) => (groupOf(p)?.id ?? OTHER) === filter)).map((p) => `${p.url} · ${p.repo} · ${p.branch}`).join("\n"));
       const b = t.closest<HTMLElement>("[data-act]")!;
       b.innerHTML = `${icon("check", 14)} Copiado`;
       setTimeout(render, 1200);

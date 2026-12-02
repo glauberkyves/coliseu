@@ -13,7 +13,7 @@ import { loadSettings, openSettings, settings } from "./settings";
 import { openOnboarding, setupTerms, shouldOnboard } from "./onboarding";
 import { initUpdates } from "./update";
 import { accountById, accounts, initAccounts, rerenderFooter, setCommandOpener, setProjects, setUsageListener, shortName } from "./accounts";
-import { bindPrsView, initPrs, prsConfigChanged, recursoPrs, render as renderPrs } from "./prs";
+import { bindPrsView, initPrs, prsConfigChanged, recursoPrs, render as renderPrs, setPrGroups } from "./prs";
 import type { Terminal } from "./transport";
 import { contextLevel, esc, fmtTokens, SHELLS, WAITING_LABEL } from "./labels";
 import { addTab, currentScreen, goHome, initApp, openConvo, refresh as appRefresh, setConvoBar, type AppHost } from "./mobile/shell";
@@ -23,12 +23,15 @@ import { homeTab } from "./mobile/home";
 import { createConvoBar } from "./mobile/convo";
 import { accountsTab, prsTab } from "./mobile/pages";
 import { initFiles, recursoArquivos, renderFiles } from "./files";
-import { initRun, recursoJanelas } from "./run";
+import { initNotes, recursoNotas, renderNotes } from "./notes";
+import { initRun, openRunWindow, recursoJanelas } from "./run";
+import { initDocker, recursoDocker } from "./docker";
 import { initViewer, openFile } from "./viewer";
 import { recursoCodex, recursoGrok } from "./accounts";
 import { initGravacao, recursoGravar } from "./gravacao-ui";
 import { ativo, ativos, atalhoDe, iniciarRecursos, ligado, MOBILE, registrar, type Host, type Recurso } from "./recursos";
 import { previousTerm, touchRecent } from "./recent";
+import { escolher } from "./dialogos";
 
 // ---------- Estado ----------
 
@@ -292,6 +295,14 @@ async function editGroup(g?: Group) {
     },
   ], g ? "Remover grupo" : undefined);
   if (r === "extra" && g) {
+    // As notas do projeto são apagadas junto com o grupo: avisa antes, se houver.
+    const nb = (await api.notesGet?.(g.id).catch(() => null)) as { pages?: unknown[] } | null;
+    const n = nb?.pages?.length ?? 0;
+    if (n) {
+      const notas = n === 1 ? "1 página de notas, que será apagada" : `${n} páginas de notas, que serão apagadas`;
+      const msg = `O grupo <b>${esc(g.name)}</b> tem ${notas} junto. Remover mesmo assim?`;
+      if ((await choiceDialog(msg, ["Remover", "Cancelar"])) !== 0) return;
+    }
     try {
       cfg = await api.groupDelete(g.id);
       normalize();
@@ -1194,6 +1205,7 @@ function render() {
   renderTabs();
   renderWorkspace();
   renderFiles();
+  renderNotes();
 }
 
 // ---------- Diálogos ----------
@@ -1325,30 +1337,7 @@ function confirmDialog(html: string): Promise<boolean> {
   });
 }
 
-/** Diálogo com botões (o último é o "cancelar"); devolve o índice ou -1 (Esc). */
-function choiceDialog(html: string, botoes: string[]): Promise<number> {
-  return new Promise((resolve) => {
-    const root = document.createElement("div");
-    const bs = botoes
-      .map((b, i) => `<button data-v="${i}" class="${i === 0 ? "primary" : ""}">${esc(b)}</button>`)
-      .reverse()
-      .join("");
-    // Por cima do que estiver aberto (ex.: as Configurações), sem substituir.
-    root.innerHTML = `<div class="backdrop over"><div class="modal confirm" tabindex="-1"><p>${html}</p>
-      <div class="actions"><span class="spacer"></span>${bs}</div></div></div>`;
-    document.body.appendChild(root);
-    const m = root.querySelector<HTMLElement>(".modal")!;
-    const done = (v: number) => {
-      root.remove();
-      resolve(v);
-    };
-    m.querySelectorAll<HTMLElement>("[data-v]").forEach((b) => (b.onclick = () => done(Number(b.dataset.v))));
-    m.onkeydown = (e) => {
-      if (e.key === "Escape") done(-1);
-    };
-    m.querySelector<HTMLElement>(".primary")?.focus();
-  });
-}
+const choiceDialog = escolher;
 
 function contextMenu(x: number, y: number, items: [string, () => unknown, IconName?][]) {
   document.querySelector(".ctx")?.remove();
@@ -1409,12 +1398,13 @@ function setView(v: string) {
 
 function renderNav() {
   if (MOBILE) appRefresh();
-  // Um item por recurso ligado que tem lugar na barra (Pull requests, Arquivos, Janelas).
+  // Um item por recurso ligado que tem lugar na barra (Pull requests, Arquivos, Janelas, Docker).
   $("#side-nav").innerHTML = ativos()
-    .filter((r) => r.nav)
+    .filter((r) => r.nav && (r.nav.visivel?.() ?? true))
     .map((r) => {
       const n = r.nav!;
-      return `<button class="nav-item ${n.ativo?.() ? "on" : ""}" data-recurso="${r.id}" title="${esc(n.titulo)}">${icon(n.icone, 15)}<span>${esc(n.rotulo)}</span>${n.extra?.() ?? ""}</button>`;
+      const ic = r.marca ? r.marca(15) : icon(n.icone, 15);
+      return `<button class="nav-item ${n.ativo?.() ? "on" : ""}" data-recurso="${r.id}" title="${esc(n.titulo)}">${ic}<span>${esc(n.rotulo)}</span>${n.extra?.() ?? ""}</button>`;
     })
     .join("");
 }
@@ -1823,6 +1813,7 @@ async function boot() {
   });
   bindPrsView((t) => api.clipboardWrite(t), () => setView("terms"), () => toggleDrawer(true));
   initPrs(renderNav, notifyPr);
+  setPrGroups(() => cfg.groups);
   renderNav();
   api.onFocusTerm((id) => activateTerminal(id));
   api.onFileDrop?.((e) => void onFileDrop(e));
@@ -1882,6 +1873,42 @@ async function boot() {
       toast,
       visible: () => view === "run",
       onChange: renderNav,
+    });
+    initDocker({
+      cfg: () => cfg,
+      activeGroupId,
+      toast,
+      confirm: confirmDialog,
+      visible: () => view === "docker",
+      onChange: renderNav,
+      // Shell e logs do container: numa Janela; com as Janelas desligadas, num terminal comum.
+      openWindow: (gid, cwd, cmd, name) => {
+        if (ativo("janelas")) {
+          setView("run");
+          return void openRunWindow(gid, cwd, cmd, name);
+        }
+        setView("terms");
+        void api
+          .termCreate(gid, { cwd })
+          .then((t) => {
+            placeTerminal(t, gid);
+            setTimeout(() => api.termInput(t.id, `${cmd}\r`), 400);
+          })
+          .catch((e) => toast(`Erro ao criar terminal: ${e}`));
+      },
+    });
+    initNotes({
+      groups: () => cfg.groups,
+      chats: (gid) => cfg.terminals.filter((t) => t.groupId === gid).map((t) => ({ id: t.id, title: t.title })),
+      activeGroupId,
+      activeChatId: activePaneId,
+      toast,
+      confirm: confirmDialog,
+      onResize: () => {
+        renderNav();
+        renderTabs();
+        requestAnimationFrame(() => panes.forEach((p) => p.fitNow()));
+      },
     });
     initViewer({ show: () => setView("file"), hide: () => setView("terms"), toast, confirm: confirmDialog });
     initGravacao({ existe: (tid) => !!term(tid), emChat: (tid) => chatStates.has(tid), renderTabs });
@@ -1946,8 +1973,8 @@ const recursoNavegador: Recurso = {
 };
 
 // Ordem: a mesma da barra lateral e da aba Recursos.
-registrar(recursoPrs, recursoArquivos, recursoJanelas, recursoGravar, recursoNavegador, recursoChat, recursoCodex, recursoGrok);
-TELAS.push(...[recursoPrs, recursoArquivos, recursoJanelas].filter((r) => r.tela));
+registrar(recursoPrs, recursoArquivos, recursoJanelas, recursoDocker, recursoNotas, recursoGravar, recursoNavegador, recursoChat, recursoCodex, recursoGrok);
+TELAS.push(...[recursoPrs, recursoArquivos, recursoJanelas, recursoDocker].filter((r) => r.tela));
 
 const recursoHost: Host = {
   cfg: () => cfg,

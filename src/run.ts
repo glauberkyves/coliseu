@@ -3,6 +3,7 @@ import { icon } from "./icons";
 import { esc } from "./labels";
 import { api, type Config, type Group, type Proc, type ProcStatus, type ProcSuggestion } from "./transport";
 import type { Host, Recurso } from "./recursos";
+import { confirmar } from "./dialogos";
 
 type Field = { key: string; label: string; value: string; type?: string };
 
@@ -319,6 +320,12 @@ async function openWindow(cwd: string, cmd = "", name?: string) {
   }, 150);
 }
 
+export async function openRunWindow(gid: string, cwd: string, cmd: string, name: string) {
+  groupId = gid;
+  maximized = null;
+  await openWindow(cwd, cmd, name);
+}
+
 async function rename(p: Proc) {
   if (!host) return;
   const r = await host.form("Renomear janela", [{ key: "name", label: "Nome", value: p.name }]);
@@ -330,7 +337,7 @@ async function rename(p: Proc) {
 async function close(p: Proc) {
   if (!host) return;
   const st = status[p.id];
-  if (st?.running && !confirm(`${p.name} está rodando ${st.command}. Fechar mesmo assim?`)) return;
+  if (st?.running && !(await confirmar(`<b>${esc(p.name)}</b> está rodando <code>${esc(st.command)}</code>. Fechar mesmo assim?`, "Fechar"))) return;
   interrupted.add(p.id);
   if (maximized === p.id) maximized = null;
   host.setCfg(await api.procRemove!(p.id));

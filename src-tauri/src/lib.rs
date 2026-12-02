@@ -14,6 +14,8 @@ mod update;
 mod platform;
 mod procinfo;
 mod procs;
+mod docker;
+mod notes;
 mod prs;
 mod pty;
 mod push;
@@ -195,6 +197,7 @@ fn group_delete(st: State<AppState>, id: String) -> Res<Config> {
         procs::remove(&p.id);
     }
     cfg.procs.retain(|p| p.group_id != id);
+    notes::remove(&id);
     persist(&cfg);
     Ok(cfg.clone())
 }
@@ -249,6 +252,37 @@ fn proc_stop(id: String) {
 fn proc_suggest(st: State<AppState>, group_id: String) -> Res<Vec<procs::Suggestion>> {
     let g = st.cfg.lock().groups.iter().find(|g| g.id == group_id).cloned().ok_or("grupo não encontrado")?;
     Ok(procs::suggest(&g))
+}
+
+#[tauri::command]
+async fn docker_list(st: State<'_, AppState>) -> Result<docker::Docker, String> {
+    let groups = st.cfg.lock().groups.clone();
+    tauri::async_runtime::spawn_blocking(move || docker::list(&groups)).await.map_err(err)
+}
+
+#[tauri::command]
+async fn docker_act(ids: Vec<String>, verb: String) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || docker::act(&ids, &verb)).await.map_err(err)?
+}
+
+#[tauri::command]
+async fn docker_logs(id: String, project: Option<bool>, tail: Option<u32>) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || docker::logs(&id, project.unwrap_or(false), tail.unwrap_or(300))).await.map_err(err)?
+}
+
+#[tauri::command]
+fn docker_open() -> Res<()> {
+    docker::open_desktop()
+}
+
+#[tauri::command]
+fn notes_get(group_id: String) -> Res<serde_json::Value> {
+    notes::get(&group_id)
+}
+
+#[tauri::command]
+fn notes_save(group_id: String, data: serde_json::Value) -> Res<()> {
+    notes::save(&group_id, &data)
 }
 
 #[tauri::command]
@@ -515,6 +549,12 @@ fn prs_get(config: prs::PrConfig, force: Option<bool>) -> prs::PrState {
 #[tauri::command]
 async fn prs_whoami() -> Option<String> {
     tauri::async_runtime::spawn_blocking(prs::gh_user).await.ok().flatten()
+}
+
+#[tauri::command]
+async fn prs_repo_groups(st: State<'_, AppState>) -> Result<HashMap<String, String>, String> {
+    let groups = st.cfg.lock().groups.clone();
+    tauri::async_runtime::spawn_blocking(move || prs::repo_groups(&groups)).await.map_err(err)
 }
 
 #[tauri::command]
@@ -946,6 +986,12 @@ pub fn run() {
             proc_stop,
             proc_suggest,
             clipboard_image,
+            docker_list,
+            docker_act,
+            docker_logs,
+            docker_open,
+            notes_get,
+            notes_save,
             accounts_list,
             account_switch,
             account_alias,
@@ -959,6 +1005,7 @@ pub fn run() {
             grok_add,
             grok_remove,
             prs_get,
+            prs_repo_groups,
             prs_whoami,
             state_version,
             remote_status,

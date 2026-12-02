@@ -9,7 +9,7 @@ import { api, type Config } from "./transport";
 /** Navegador do celular (o app pelo acesso remoto): sem as features do PC. */
 export const MOBILE = !api.native && (matchMedia("(pointer: coarse)").matches || innerWidth < 820);
 
-export type RecursoId = "janelas" | "arquivos" | "gravar" | "navegador" | "prs" | "chat" | "codex" | "grok";
+export type RecursoId = "janelas" | "arquivos" | "gravar" | "navegador" | "prs" | "chat" | "codex" | "grok" | "docker" | "notas";
 
 /** O pedaço do main.ts que os recursos usam. */
 export interface Host {
@@ -34,11 +34,15 @@ export interface Recurso {
   nome: string;
   descricao: string;
   icone: IconName;
+  /** Logo próprio (SVG) no lugar do ícone, na barra e na aba Recursos. */
+  marca?(tamanho: number): string;
+  /** Ligado quando o usuário ainda não escolheu (padrão: true). */
+  padrao?: boolean;
   /** Existe nesta plataforma? (ex.: gravar só no Linux; o app do celular não tem Janelas) */
   disponivel(): boolean;
 
   /** Item na barra lateral (abaixo de Pull requests). */
-  nav?: { rotulo: string; icone: IconName; titulo: string; extra?(): string; ativo?(): boolean; abrir(): void };
+  nav?: { rotulo: string; icone: IconName; titulo: string; extra?(): string; ativo?(): boolean; abrir(): void; visivel?(): boolean };
   /** Botão na barra de abas; `ordem` posiciona entre os fixos (imagem 20, microfone 30, buscar 50, dividir 60/70). */
   botao?: { ordem: number; html(): string };
   /** Clique num `data-act` da barra de abas; true se tratou. */
@@ -65,8 +69,8 @@ export function registrar(...rs: Recurso[]) {
 /** Todos os recursos desta plataforma (para a aba Recursos). */
 export const recursos = () => lista.filter((r) => r.disponivel());
 
-/** Ligado nas configurações (sem escolha salva: ligado). */
-export const ligado = (id: RecursoId) => settings.recursos[id] ?? true;
+/** Ligado nas configurações (sem escolha salva: o padrão do recurso, normalmente ligado). */
+export const ligado = (id: RecursoId) => settings.recursos[id] ?? lista.find((r) => r.id === id)?.padrao ?? true;
 
 /** Ligados e disponíveis aqui. */
 export const ativos = () => recursos().filter((r) => ligado(r.id));

@@ -3,6 +3,7 @@ import { api, type Account, type CodexAccount, type GrokAccount, type Group, typ
 import { claudeMark, grokMark, icon, openaiMark } from "./icons";
 import { esc } from "./labels";
 import { ligado, type Recurso } from "./recursos";
+import { avisar, confirmar } from "./dialogos";
 
 export let accounts: Account[] = [];
 export let activeId: string | null = null;
@@ -445,11 +446,11 @@ export async function openAccounts() {
     if (act === "grok-login" && gid) return void grokLogin(grok.find((g) => g.id === gid)?.home).then(close);
     if (act === "grok-remove" && gid) {
       const g = grok.find((x) => x.id === gid);
-      if (!confirm(`Remover ${g ? grokName(g) : "esta conta"} do Coliseu?\n\nO login salvo desta conta do Grok será apagado.`)) return;
+      if (!(await confirmar(`Remover <b>${esc(g ? grokName(g) : "esta conta")}</b> do Coliseu?\n\nO login salvo desta conta do Grok será apagado.`, "Remover"))) return;
       try {
         await api.grokRemove?.(gid);
       } catch (err) {
-        alert(String(err));
+        void avisar(String(err));
       }
       return void refreshGrok(true);
     }
@@ -470,7 +471,7 @@ export async function openAccounts() {
       try {
         await projects.assign(id, next);
       } catch (err) {
-        alert(String(err));
+        void avisar(String(err));
       }
       return renderModalBody();
     }
@@ -483,7 +484,7 @@ export async function openAccounts() {
     if (act === "finish") return void finishLogin();
     if (act === "remove" && id) {
       const a = accountById(id);
-      if (!confirm(`Remover ${a?.label} do Coliseu?\n\nAs credenciais salvas desta conta serão apagadas (a conta em si não é afetada; dá para adicionar de novo depois).`)) return;
+      if (!(await confirmar(`Remover <b>${esc(a?.label ?? "esta conta")}</b> do Coliseu?\n\nAs credenciais salvas desta conta serão apagadas (a conta em si não é afetada; dá para adicionar de novo depois).`, "Remover"))) return;
       try {
         const st = await api.accountRemove(id);
         accounts = st.accounts;
@@ -492,7 +493,7 @@ export async function openAccounts() {
         renderModalBody();
         onChange();
       } catch (err) {
-        alert(String(err));
+        void avisar(String(err));
       }
       return;
     }
@@ -500,7 +501,7 @@ export async function openAccounts() {
       try {
         await switchAccount(id);
       } catch (err) {
-        alert(`Falha ao trocar conta: ${err}`);
+        void avisar(`Falha ao trocar conta: ${err}`);
       }
     }
     if (act === "alias" && id) {

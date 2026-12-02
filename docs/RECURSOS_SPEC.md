@@ -25,6 +25,8 @@ Duas etapas:
 | **Modo chat** | botão Chat ⇄ Terminal | ligado | some o botão. Chats abertos continuam até voltar para o terminal |
 | **Codex** | uso do Codex no rodapé e na janela de contas, consulta a cada 3 min | ligado (só aparece com o `codex` logado) | some do rodapé e da janela; para a consulta. (Era o "Mostrar o Codex no rodapé") |
 | **Grok** | contas do Grok no rodapé e na janela de contas, consulta a cada 3 min | ligado (só aparece com uma conta logada) | some do rodapé e da janela; para a consulta |
+| **Docker** | item na barra (com o nº de containers rodando), Ctrl+Shift+K, tela de containers, consulta ao `docker ps` (2,5 s com a tela aberta, 15 s fechada; 5 min sem docker instalado) | **desligado** | some o item, o atalho e a tela; para a consulta. Sem o `docker` instalado, o item não aparece mesmo ligado |
+| **Notas** | botão na barra de abas, Ctrl+Shift+J / ⌘J, painel lateral (divide o espaço com Arquivos) | **desligado** | some o botão e o painel; o que estava esperando para salvar é salvo na hora |
 
 Ficam **fora** da lista:
 - Acesso pelo celular: já vem desligado e tem liga/desliga próprio.
@@ -57,7 +59,8 @@ Ficam **fora** da lista:
 
 ### Onde fica salvo
 
-- `settings.recursos: { [id]: boolean }`. Sem valor salvo: ligado.
+- `settings.recursos: { [id]: boolean }`. Sem valor salvo: o padrão do recurso
+  (ligado, menos Docker e Notas).
 - Migração na primeira leitura:
   - `prs.enabled = false` → `recursos.prs = false`;
   - `ui.showCodex = false` → `recursos.codex = false`.
@@ -86,11 +89,13 @@ export interface Recurso {
   nome: string;
   descricao: string;
   icone: IconName;
+  marca?(tamanho: number): string;          // logo próprio (ex.: Docker) no lugar do ícone
+  padrao?: boolean;                          // sem escolha salva (padrão: ligado)
   /** Existe nesta plataforma? (ex.: gravar só no Linux; nada nativo no celular) */
   disponivel(): boolean;
 
   // Pontos de encaixe (todos opcionais)
-  nav?: { rotulo: string; icone: IconName; titulo: string; extra?(): string; ativo?(): boolean; abrir(): void };
+  nav?: { rotulo: string; icone: IconName; titulo: string; extra?(): string; ativo?(): boolean; abrir(): void; visivel?(): boolean };
   botao?: { ordem: number; html(): string }; // barra de abas; fixos: imagem 20, microfone 30, buscar 50, dividir 60/70
   acao?(act: string): boolean;               // clique num data-act da barra de abas
   atalhos?: Record<string, () => void>;      // "KeyX" = Ctrl+Shift+X; "Meta+KeyX" = ⌘X
@@ -129,6 +134,8 @@ inteira para o recurso não deixaria nada mais simples.
 | Navegador | `main.ts` | só liga/desliga (o 🌐 e a aba consultam `ligado`) |
 | Modo chat | `main.ts` | botão (40) e o item do menu; chats abertos seguem |
 | Codex, Grok | `accounts.ts` | só as consultas e o rodapé |
+| Docker | `docker.ts` (+ `logviewer.ts`) | nav (com logo e `visivel`), atalho K, tela `docker`; padrão desligado |
+| Notas | `notes.ts` | botão (75), atalhos J e ⌘J; padrão desligado |
 
 O backend Rust não ganha sistema de plugins: cada módulo continua com os
 próprios comandos, e o `config::recurso` decide o que roda em segundo plano.

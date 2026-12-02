@@ -7,6 +7,7 @@ import type { RemoteStatus } from "./transport";
 import { esc } from "./labels";
 import { checkForUpdate, versionLine } from "./update";
 import { definir, ligado, recursos, type RecursoId } from "./recursos";
+import { avisar, confirmar } from "./dialogos";
 
 export interface NotifySettings {
   waiting: boolean;
@@ -251,7 +252,7 @@ export function openSettings(groups: Group[], onClose: () => void, onChange: () 
       <div class="group-box">
         ${recursos()
           .map((r) => `<label class="row toggle rec-row">
-            <span class="rec-ic">${icon(r.icone, 16)}</span>
+            <span class="rec-ic">${r.marca ? r.marca(16) : icon(r.icone, 16)}</span>
             <span class="tl"><b>${esc(r.nome)}</b><small>${esc(r.descricao)}</small></span>
             <input type="checkbox" data-recurso="${r.id}" ${ligado(r.id) ? "checked" : ""} />
             <span class="sw"></span>
@@ -479,7 +480,7 @@ async function pushDeviceAction(m: HTMLElement, act: string, endpoint: string) {
     if (act === "test") await api.pushTest(endpoint);
     if (act === "remove") await api.pushUnsubscribe(endpoint);
   } catch (e) {
-    alert(String(e));
+    void avisar(String(e));
   }
   void loadPushDevices(m);
 }
@@ -654,7 +655,7 @@ async function loadRemote(m: HTMLElement) {
   box.addEventListener("click", async (e) => {
     const b = (e.target as HTMLElement).closest<HTMLElement>("[data-remote]");
     if (!b) return;
-    if (b.dataset.remote === "token" && confirm("Gerar um novo token? O link/QR atual para de funcionar.")) show(await api.remoteNewToken());
+    if (b.dataset.remote === "token" && (await confirmar("Gerar um novo token? O link/QR atual para de funcionar.", "Gerar"))) show(await api.remoteNewToken());
     if (b.dataset.remote === "copy") {
       await api.clipboardWrite(b.dataset.url!);
       b.innerHTML = `${icon("check", 13)} Copiado`;
