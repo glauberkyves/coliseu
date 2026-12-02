@@ -159,18 +159,6 @@ export interface CodexAccount {
   updatedAt: number;
 }
 
-export interface GrokAccount {
-  id: string;
-  home: string;
-  loggedIn: boolean;
-  email?: string | null;
-  plan?: string | null;
-  usage?: UsageWindow | null;
-  period?: string | null;
-  error?: string | null;
-  fetchedAt: number;
-}
-
 export interface Usage {
   fiveHour?: UsageWindow | null;
   sevenDay?: UsageWindow | null;
@@ -296,11 +284,6 @@ export interface Transport {
   accountAlias(id: string, alias: string | null): Promise<AccountsState>;
   accountUsage(id: string, force?: boolean): Promise<Usage>;
   codexAccount(force?: boolean): Promise<CodexAccount>;
-  /** Contas do Grok Build (só no app do PC). */
-  grokAccounts?(force?: boolean): Promise<GrokAccount[]>;
-  /** Pasta nova para o `grok login` de outra conta. */
-  grokAdd?(): Promise<{ home: string; installed: boolean }>;
-  grokRemove?(id: string): Promise<void>;
   prsGet(config: PrConfig, force?: boolean): Promise<PrState>;
   /** Conta logada no `gh` (null: sem gh ou sem login). */
   prsWhoami(): Promise<string | null>;
@@ -446,9 +429,6 @@ export const tauriTransport: Transport = {
   accountAlias: (id, alias) => invoke("account_alias", { id, alias }),
   accountUsage: (id, force = false) => invoke("account_usage", { id, force }),
   codexAccount: (force = false) => invoke("codex_account", { force }),
-  grokAccounts: (force = false) => invoke("grok_accounts", { force }),
-  grokAdd: () => invoke("grok_add"),
-  grokRemove: (id) => invoke("grok_remove", { id }),
   prsGet: (config, force = false) => invoke("prs_get", { config, force }),
   prsWhoami: () => invoke("prs_whoami"),
   accountLoginBegin: () => invoke("account_login_begin"),

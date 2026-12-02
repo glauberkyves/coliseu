@@ -12,7 +12,7 @@ import "@fontsource/jetbrains-mono/700.css";
 import { loadSettings, openSettings, settings } from "./settings";
 import { openOnboarding, setupTerms, shouldOnboard } from "./onboarding";
 import { initUpdates } from "./update";
-import { accountById, accounts, initAccounts, rerenderFooter, setCommandOpener, setProjects, setUsageListener, shortName } from "./accounts";
+import { accountById, accounts, initAccounts, rerenderFooter, setProjects, setUsageListener, shortName } from "./accounts";
 import { bindPrsView, initPrs, prsConfigChanged, recursoPrs, render as renderPrs, setPrGroups } from "./prs";
 import type { Terminal } from "./transport";
 import { contextLevel, esc, fmtTokens, SHELLS, WAITING_LABEL } from "./labels";
@@ -27,7 +27,8 @@ import { initNotes, recursoNotas, renderNotes } from "./notes";
 import { initRun, openRunWindow, recursoJanelas } from "./run";
 import { initDocker, recursoDocker } from "./docker";
 import { initViewer, openFile } from "./viewer";
-import { recursoCodex, recursoGrok } from "./accounts";
+import { recursoCodex } from "./accounts";
+import { carregarPlugins } from "./plugins";
 import { initGravacao, recursoGravar } from "./gravacao-ui";
 import { ativo, ativos, atalhoDe, iniciarRecursos, ligado, MOBILE, registrar, type Host, type Recurso } from "./recursos";
 import { previousTerm, touchRecent } from "./recent";
@@ -1784,10 +1785,6 @@ async function boot() {
   applyLook();
   $("#open-settings").innerHTML = icon("settings", 16);
   $("#add-group").innerHTML = icon("plus", 15);
-  // Login do Grok: terminal novo com o comando digitado (o shell lê quando terminar de abrir).
-  setCommandOpener((cmd, run) =>
-    void newTerminal().then((id) => id && setTimeout(() => api.termInput(id, run ? `${cmd}\r` : cmd), 400)),
-  );
   setProjects({
     groups: () => cfg.groups,
     assign: async (accountId, groupIds) => {
@@ -1914,6 +1911,11 @@ async function boot() {
     initGravacao({ existe: (tid) => !!term(tid), emChat: (tid) => chatStates.has(tid), renderTabs });
   }
   iniciarRecursos(recursoHost);
+  // Plugins: carregam depois, sem segurar a abertura (cada um liga ao se registrar).
+  // O comando é digitado num terminal novo; o shell lê quando terminar de abrir.
+  void carregarPlugins(recursoHost, (cmd, executar) =>
+    void newTerminal().then((id) => id && setTimeout(() => api.termInput(id, executar ? `${cmd}\r` : cmd), 400)),
+  );
   await pollStatus();
   render();
   if (MOBILE) setupApp();
@@ -1973,7 +1975,7 @@ const recursoNavegador: Recurso = {
 };
 
 // Ordem: a mesma da barra lateral e da aba Recursos.
-registrar(recursoPrs, recursoArquivos, recursoJanelas, recursoDocker, recursoNotas, recursoGravar, recursoNavegador, recursoChat, recursoCodex, recursoGrok);
+registrar(recursoPrs, recursoArquivos, recursoJanelas, recursoDocker, recursoNotas, recursoGravar, recursoNavegador, recursoChat, recursoCodex);
 TELAS.push(...[recursoPrs, recursoArquivos, recursoJanelas, recursoDocker].filter((r) => r.tela));
 
 const recursoHost: Host = {

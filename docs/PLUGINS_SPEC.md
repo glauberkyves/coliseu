@@ -23,10 +23,10 @@ grok/
   "versao": "1.0.0",
   "descricao": "Contas do Grok Build (xAI) com o uso no rodapé e na janela de contas.",
   "autor": "Coliseu",
-  "coliseu": ">=0.7.0",
+  "coliseu": ">=0.8.0",
   "permissoes": {
     "http": ["cli-chat-proxy.grok.com"],
-    "arquivos": ["~/.grok", "{coliseu}/grok"],
+    "arquivos": ["$GROK_HOME", "~/.grok", "{coliseu}/grok"],
     "comandos": ["grok"],
     "terminal": true
   }
@@ -81,8 +81,13 @@ contas?: {
 ### Ajudas de interface
 
 `coliseu.ui`: `barra(rotulo, janela)` (a mesma barra de uso das contas),
-`idade(ms)` ("há 3 min"), `esc(texto)`, `icone(nome, tamanho)`,
-`confirmar(html)`, `toast(msg)`. Assim o plugin fica igual ao resto do app.
+`pico(...janelas)`, `idade(ms)` ("há 3 min"), `esc(texto)`,
+`icone(nome, tamanho)`, `confirmar(html, ok)`, `avisar(texto)`, `toast(msg)`.
+Assim o plugin fica igual ao resto do app.
+
+`coliseu.redesenhar()`: o plugin tem dados novos; o Coliseu redesenha o rodapé
+e a seção do plugin na janela de Contas. `coliseu.versao` e `coliseu.id` dizem a
+versão do app e o id do plugin.
 
 ### Capacidades (backend)
 
@@ -94,13 +99,21 @@ cada chamada contra o manifest:
 | `http(url, {headers, metodo, corpo, timeoutMs})` | requisição pelo backend (a CSP não deixa a página sair) | host em `permissoes.http`; só https |
 | `ler(caminho)` / `listar(pasta)` / `existe(caminho)` | lê arquivo, lista pasta | dentro de `permissoes.arquivos` |
 | `criarPasta(caminho)` / `remover(caminho)` | cria pasta (0700) / apaga | dentro de `permissoes.arquivos`; `remover` nunca apaga a raiz declarada |
+| `caminho(c)` | caminho completo (para pôr num comando, ex.: `GROK_HOME=…`) | dentro de `permissoes.arquivos` |
 | `instalado(cmd)` | o comando existe no shell de login? | em `permissoes.comandos` |
 | `abrirTerminal(cmd, executar)` | abre um terminal no grupo ativo e digita `cmd` (Enter só se `executar`) | `permissoes.terminal` |
 | `notificar(titulo, corpo)` | notificação do sistema | — |
 | `env(nome)` | lê variável de ambiente (ex.: `GROK_HOME`) | — |
 
-`~` e `{coliseu}` (a pasta de dados do Coliseu: `~/.local/share/coliseu`) são
-expandidos pelo backend; caminhos com `..` são recusados.
+`~`, `{coliseu}` (a pasta de dados do Coliseu: `~/.local/share/coliseu`) e
+`$VAR` no começo do caminho são expandidos pelo backend (uma permissão com
+variável não definida não vale nada); caminhos com `..` ou relativos são
+recusados. `ler` devolve `null` se o arquivo não existe.
+
+Só no build de testes (debug) e com `COLISEU_TESTE_HTTP=1`, o `http` aceita
+`http://127.0.0.1` (o servidor falso da paridade). O plugin Grok lê a URL de
+`COLISEU_GROK_BILLING_URL`; num build normal, ela continua presa ao host do
+manifest.
 
 ### Segurança, sem ilusão
 
@@ -134,7 +147,8 @@ internet.
   na primeira abertura da versão nova, se existir `~/.grok/auth.json` (ou
   `$GROK_HOME/auth.json`) ou alguma conta em `{coliseu}/grok/`, o plugin Grok é
   instalado sozinho. Quem desligou o Grok nos Recursos continua com ele
-  desligado (a chave `recursos.grok` é a mesma).
+  desligado (a chave `recursos.grok` é a mesma). Cada oficial instalado (sozinho
+  ou à mão) fica anotado em `plugins/.auto`: quem remove não ganha de novo.
 
 ## Piloto: o Grok vira plugin
 
@@ -188,20 +202,24 @@ internet.
 3. **Paridade no Xvfb**, com uma pasta de teste fazendo papel do `~/.grok` (via
    `GROK_HOME`) e um servidor local respondendo o billing (a URL é configurável
    só no teste):
-   - [ ] conta padrão logada aparece no rodapé e na janela, com plano e uso;
-   - [ ] conta adicionada (pasta já existente de antes) aparece igual;
-   - [ ] rodapé recolhido mostra o pico;
-   - [ ] "Adicionar conta" cria a pasta e abre o terminal com o comando certo;
-   - [ ] sem `grok` instalado, o comando fica digitado sem Enter;
-   - [ ] "Fazer login" numa conta sem login;
-   - [ ] remover conta adicionada (com confirmação); a padrão não tem lixeira;
-   - [ ] token expirado e HTTP 401 mostram a mensagem; erro mantém o número;
-   - [ ] ↻ força a consulta; sem ↻, no máximo uma a cada 3 min;
-   - [ ] desligar e ligar o Grok em Recursos;
-   - [ ] **atualização:** um perfil com contas do Grok da versão anterior abre a
+   - [x] conta padrão logada aparece no rodapé e na janela, com plano e uso;
+   - [x] conta adicionada (pasta já existente de antes) aparece igual;
+   - [x] rodapé recolhido mostra o pico;
+   - [x] "Adicionar conta" cria a pasta e abre o terminal com o comando certo;
+   - [x] sem `grok` instalado, o comando fica digitado sem Enter;
+   - [x] "Fazer login" numa conta sem login;
+   - [x] remover conta adicionada (com confirmação); a padrão não tem lixeira;
+   - [x] token expirado e HTTP 401 mostram a mensagem; erro mantém o número;
+   - [x] ↻ força a consulta; sem ↻, no máximo uma a cada 3 min;
+   - [x] desligar e ligar o Grok em Recursos;
+   - [x] **atualização:** um perfil com contas do Grok da versão anterior abre a
      versão nova e o Grok aparece sozinho, sem clicar em nada;
-   - [ ] perfil sem Grok: o plugin não é instalado e aparece em "Plugins
+   - [x] perfil sem Grok: o plugin não é instalado e aparece em "Plugins
      oficiais".
+   Feito (02/12/2026), com o pacote `.deb` montado e o Grok já fora do núcleo.
+   Achado no caminho: o timer de 3 min disparava junto com o vencimento do
+   cache e a consulta só saía no tique seguinte (6 min; o núcleo antigo fazia o
+   mesmo). O plugin agora dispara 5 s depois do vencimento.
 4. **Antes de publicar:** a mesma checagem com uma conta Grok de verdade
    (o Glauber ou o Rodrigo, que trouxeram o Grok no #3), porque aqui não há uma.
 

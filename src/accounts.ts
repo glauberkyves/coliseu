@@ -1,8 +1,8 @@
 // Contas do Claude: rodapé com uso da conta ativa + janela de contas.
-import { api, type Account, type CodexAccount, type GrokAccount, type Group, type Usage, type UsageWindow } from "./transport";
-import { claudeMark, grokMark, icon, openaiMark } from "./icons";
+import { api, type Account, type CodexAccount, type Group, type Usage, type UsageWindow } from "./transport";
+import { claudeMark, icon, openaiMark } from "./icons";
 import { esc } from "./labels";
-import { ligado, type Recurso } from "./recursos";
+import { ativos, ligado, type EntradaRodape, type Recurso } from "./recursos";
 import { avisar, confirmar } from "./dialogos";
 
 export let accounts: Account[] = [];
@@ -60,9 +60,7 @@ async function refreshCodex(force = false) {
   } catch {
     codex = null;
   }
-  renderFooter();
-  renderCodexCard();
-  onData();
+  redesenharContas();
 }
 
 function codexBlock(verbose: boolean) {
@@ -72,71 +70,13 @@ function codexBlock(verbose: boolean) {
   return bar("5h", codex.fiveHour) + bar("sem", codex.weekly) + (verbose ? note : "");
 }
 
-function renderCodexCard() {
-  const el = document.querySelector<HTMLElement>("#codex-acc");
-  if (!el) return;
+function renderCodexCard(el: HTMLElement) {
   el.innerHTML = codex?.loggedIn
     ? `<div class="acc codex"><div class="acc-row"><div class="acc-id">
         <b>${esc(codex.email?.split("@")[0] ?? "Codex")}</b>${codex.plan ? ` <span class="acc-plan">${esc(codex.plan)}</span>` : ""}
         <small>${esc(codex.email ?? "")} · ChatGPT</small></div></div>
         <div class="acc-bars">${codexBlock(true)}</div></div>`
     : codexBlock(true);
-}
-
-// ---------- Grok Build (várias contas: uma pasta $GROK_HOME por conta) ----------
-
-let grok: GrokAccount[] = [];
-/** Abre um terminal e digita `cmd` (Enter só se `run`). Quem sabe criar terminal é o main. */
-let openCommand: (cmd: string, run: boolean) => void = () => {};
-export const setCommandOpener = (fn: typeof openCommand) => (openCommand = fn);
-
-const grokName = (g: GrokAccount) => (g.email ? g.email.split("@")[0] : g.id === "default" ? "Grok" : `Grok ${g.id.slice(0, 4)}`);
-
-async function refreshGrok(force = false) {
-  if (!api.grokAccounts || !ligado("grok")) return;
-  try {
-    grok = await api.grokAccounts(force);
-  } catch {
-    grok = [];
-  }
-  renderFooter();
-  renderGrokCards();
-}
-
-function grokBlock(g: GrokAccount, verbose: boolean) {
-  if (!g.usage) return `<div class="acc-err" title="${esc(g.error ?? "")}">${verbose ? esc(g.error ?? "sem uso registrado ainda") : g.loggedIn ? "uso indisponível" : "não logado"}</div>`;
-  const note = g.error ? `<div class="acc-stale" title="${esc(g.error)}">atualizado ${age(g.fetchedAt)}${verbose ? ` · ${esc(g.error)}` : ""}</div>` : "";
-  return bar(g.period ?? "sem", g.usage) + note;
-}
-
-function renderGrokCards() {
-  const el = document.querySelector<HTMLElement>("#grok-acc");
-  if (!el) return;
-  el.innerHTML =
-    grok
-      .map(
-        (g) => `<div class="acc grok" data-grok="${esc(g.id)}"><div class="acc-row"><div class="acc-id">
-          <b>${esc(grokName(g))}</b>${g.plan ? ` <span class="acc-plan">${esc(g.plan)}</span>` : ""}
-          <small>${esc(g.email ?? (g.id === "default" ? "~/.grok" : "aguardando login"))} · xAI</small></div>
-          ${g.loggedIn ? "" : `<button class="btn sm" data-act="grok-login">Fazer login</button>`}
-          ${g.id === "default" ? "" : `<button class="icon" data-act="grok-remove" title="Remover conta do Coliseu">${icon("trash", 14)}</button>`}</div>
-          <div class="acc-bars">${grokBlock(g, true)}</div></div>`,
-      )
-      .join("") + `<button class="btn ghost" data-act="grok-add">${icon("plus", 15)} Adicionar conta do Grok</button>`;
-}
-
-const shq = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`;
-
-/** Abre um terminal com o `grok login` na pasta da conta (instala o grok antes, se faltar). */
-async function grokLogin(home?: string) {
-  if (!api.grokAdd) return;
-  let installed = true;
-  if (!home) ({ home, installed } = await api.grokAdd());
-  const login = `GROK_HOME=${shq(home)} grok login`;
-  // Instalar roda um script da internet: fica digitado para a pessoa conferir e dar Enter.
-  if (!installed) openCommand(`curl -fsSL https://x.ai/cli/install.sh | bash && ${login}`, false);
-  else openCommand(login, true);
-  setTimeout(() => void refreshGrok(true), 60_000);
 }
 
 export async function initAccounts(changed: () => void) {
@@ -202,7 +142,7 @@ export function resetIn(iso?: string | number | null) {
   return `${Math.round(h / 24)}d`;
 }
 
-function bar(label: string, w?: UsageWindow | null) {
+export function bar(label: string, w?: UsageWindow | null) {
   if (!w) return `<div class="ubar empty"><span class="ul">${label}</span><span class="track"><i></i></span><span class="up">—</span></div>`;
   const p = Math.round(w.percent);
   const r = resetIn(w.resetsAt);
@@ -246,19 +186,13 @@ let footCollapsed = (() => {
 })();
 
 /** O maior uso entre 5h e 7d: é o que acaba primeiro (resumo do painel recolhido). */
-function peak(...ws: (UsageWindow | null | undefined)[]) {
+export function peak(...ws: (UsageWindow | null | undefined)[]) {
   const ps = ws.filter((w): w is UsageWindow => !!w).map((w) => Math.round(w.percent));
   return ps.length ? Math.max(...ps) : null;
 }
 
-const MARKS = {
-  claude: () => `<span class="acc-mark m-claude" title="Claude">${claudeMark(13)}</span>`,
-  codex: () => `<span class="acc-mark m-codex" title="Codex (OpenAI)">${openaiMark(13)}</span>`,
-  grok: () => `<span class="acc-mark m-grok" title="Grok (xAI)">${grokMark(13)}</span>`,
-};
-
-function footHead(kind: keyof typeof MARKS, name: string, plan: string | null | undefined, active: boolean, p: number | null) {
-  return `<div class="acc-head">${MARKS[kind]()}<span class="acc-name">${esc(name)}</span>${active ? `<span class="acc-dot" title="Conta ativa"></span>` : ""}
+function footHead(mark: string, name: string, plan: string | null | undefined, active: boolean, p: number | null) {
+  return `<div class="acc-head">${mark}<span class="acc-name">${esc(name)}</span>${active ? `<span class="acc-dot" title="Conta ativa"></span>` : ""}
     ${plan ? `<span class="acc-plan">${esc(plan)}</span>` : ""}
     ${footCollapsed ? `<span class="acc-peak ${p == null ? "" : level(p)}">${p == null ? "—" : `${p}%`}</span>` : ""}</div>`;
 }
@@ -270,27 +204,30 @@ function renderFooter() {
   const claude = list
     .map((acc) => {
       const u = usage[acc.id];
-      return `<div class="foot-acc">${footHead("claude", shortName(acc), acc.plan, acc.id === activeId, peak(u?.fiveHour, u?.sevenDay))}
+      return `<div class="foot-acc">${footHead(`<span class="acc-mark m-claude" title="Claude">${claudeMark(13)}</span>`, shortName(acc), acc.plan, acc.id === activeId, peak(u?.fiveHour, u?.sevenDay))}
         ${footCollapsed ? "" : usageBlock(u)}</div>`;
     })
     .join("");
-  const gk = grok
-    .filter((g) => g.loggedIn && ligado("grok"))
+  // Codex e plugins (Grok…): uma entrada por conta logada, na ordem dos recursos.
+  const extras = ativos()
+    .flatMap((r) => {
+      try {
+        return (r.rodape?.() ?? []).map((e): [Recurso, EntradaRodape] => [r, e]);
+      } catch (e) {
+        console.error(`rodapé de ${r.id}:`, e);
+        return [];
+      }
+    })
     .map(
-      (g) => `<div class="foot-acc codex">${footHead("grok", grokName(g), g.plan, false, peak(g.usage))}
-        ${footCollapsed ? "" : grokBlock(g, false)}</div>`,
+      ([r, e]) => `<div class="foot-acc codex">${footHead(`<span class="acc-mark m-ext" title="${esc(e.titulo ?? r.nome)}">${e.marca}</span>`, e.nome, e.plano, false, e.pico)}
+        ${footCollapsed ? "" : e.corpo}</div>`,
     )
     .join("");
-  const cx =
-    codex?.loggedIn && ligado("codex")
-      ? `<div class="foot-acc codex">${footHead("codex", "Codex", codex.plan, false, peak(codex.fiveHour, codex.weekly))}
-          ${footCollapsed ? "" : codexBlock(false)}</div>`
-      : "";
   $footer().classList.toggle("collapsed", footCollapsed);
   $footer().innerHTML = `
     <div class="foot-top"><span>Contas</span><span class="acc-switch">${icon("swap", 13)}</span>
       <button class="icon foot-toggle" data-act="foot-toggle" title="${footCollapsed ? "Mostrar o uso" : "Recolher"}">${icon(footCollapsed ? "chevronRight" : "chevronDown", 14)}</button></div>
-    <div class="foot-list">${claude || `<div class="acc-err">nenhuma conta</div>`}${cx}${gk}</div>`;
+    <div class="foot-list">${claude || `<div class="acc-err">nenhuma conta</div>`}${extras}</div>`;
   $footer().title = a ? `${a.label} — clique para gerenciar contas` : "Contas";
 }
 
@@ -303,7 +240,7 @@ export const codexState = () => codex;
 
 /** Recarregar manual (o mesmo do botão da janela de contas): ignora o cache e consulta agora. */
 export async function refreshAccountsNow() {
-  await Promise.all([refreshCodex(true), refreshUsage(true, true), refreshGrok(true)]);
+  await Promise.all([refreshUsage(true, true), ...ativos().map(async (r) => r.contas?.atualizar?.(true))]);
 }
 
 /** Troca a conta global (o mesmo do "Usar" da janela de contas). Lança em caso de falha. */
@@ -320,6 +257,30 @@ export async function switchAccount(id: string) {
 // ---------- Janela de contas ----------
 
 let modalOpen = false;
+let closeModal = () => {};
+
+/** Fecha a janela de Contas (ex.: o plugin abriu um terminal de login). */
+export const fecharContas = () => modalOpen && closeModal();
+
+/** Dados novos do Codex ou de um plugin: redesenha o rodapé e as seções da janela. */
+export function redesenharContas() {
+  renderFooter();
+  renderSecoes();
+  onData();
+}
+
+/** Seções de Codex e plugins na janela de Contas (`contas.render` de cada recurso). */
+function renderSecoes() {
+  if (!modalOpen) return;
+  for (const el of document.querySelectorAll<HTMLElement>("#modal-root [data-contas]")) {
+    const r = ativos().find((x) => x.id === el.dataset.contas);
+    try {
+      r?.contas?.render(el);
+    } catch (e) {
+      el.innerHTML = `<div class="acc-err">${esc(String(e))}</div>`;
+    }
+  }
+}
 
 function renderModalBody() {
   if (!modalOpen) return;
@@ -427,8 +388,10 @@ export async function openAccounts() {
     <h4 class="sec">Claude</h4>
     <div id="acc-list"></div>
     <div id="acc-add"><button class="btn ghost" data-act="add">${icon("plus", 15)} Adicionar conta</button></div>
-    ${ligado("codex") ? `<h4 class="sec">Codex</h4><div id="codex-acc"></div>` : ""}
-    ${api.grokAccounts && ligado("grok") ? `<h4 class="sec">Grok</h4><div id="grok-acc"></div>` : ""}
+    ${ativos()
+      .filter((r) => r.contas)
+      .map((r) => `<h4 class="sec">${esc(r.contas!.titulo)}</h4><div data-contas="${esc(r.id)}"></div>`)
+      .join("")}
   </div></div>`;
   const m = root.querySelector<HTMLElement>(".modal")!;
   const close = () => {
@@ -436,27 +399,16 @@ export async function openAccounts() {
     root.innerHTML = "";
     onChange();
   };
+  closeModal = close;
   m.addEventListener("click", async (e) => {
     const el = e.target as HTMLElement;
     const act = el.closest<HTMLElement>("[data-act]")?.dataset.act;
     const id = el.closest<HTMLElement>("[data-id]")?.dataset.id;
     if (act === "close") return close();
-    const gid = el.closest<HTMLElement>("[data-grok]")?.dataset.grok;
-    if (act === "grok-add") return void grokLogin().then(close);
-    if (act === "grok-login" && gid) return void grokLogin(grok.find((g) => g.id === gid)?.home).then(close);
-    if (act === "grok-remove" && gid) {
-      const g = grok.find((x) => x.id === gid);
-      if (!(await confirmar(`Remover <b>${esc(g ? grokName(g) : "esta conta")}</b> do Coliseu?\n\nO login salvo desta conta do Grok será apagado.`, "Remover"))) return;
-      try {
-        await api.grokRemove?.(gid);
-      } catch (err) {
-        void avisar(String(err));
-      }
-      return void refreshGrok(true);
-    }
+    // Seções de Codex e plugins tratam os próprios cliques.
+    if (el.closest("[data-contas]")) return;
     if (act === "refresh") {
-      void refreshCodex(true);
-      void refreshGrok(true);
+      for (const r of ativos()) void r.contas?.atualizar?.(true);
       // Recarregar manual: ignora o cache e consulta agora.
       el.closest<HTMLElement>("[data-act]")!.classList.add("spinning");
       return void refreshUsage(true, true).finally(() =>
@@ -536,16 +488,14 @@ export async function openAccounts() {
     if (e.target === e.currentTarget) close();
   });
   renderModalBody();
-  renderCodexCard();
-  renderGrokCards();
+  renderSecoes();
   m.focus();
   void reloadAccounts().then(() => refreshUsage(true));
 }
 
-// ---------- Recursos "Codex" e "Grok" (docs/RECURSOS_SPEC.md) ----------
+// ---------- Recurso "Codex" (docs/RECURSOS_SPEC.md) ----------
 
 let codexTimer = 0;
-let grokTimer = 0;
 
 export const recursoCodex: Recurso = {
   id: "codex",
@@ -553,6 +503,11 @@ export const recursoCodex: Recurso = {
   descricao: "Plano e uso (5h e semanal) do Codex no rodapé e na janela de contas.",
   icone: "code",
   disponivel: () => true,
+  rodape: () =>
+    codex?.loggedIn
+      ? [{ marca: openaiMark(13), titulo: "Codex (OpenAI)", nome: "Codex", plano: codex.plan, pico: peak(codex.fiveHour, codex.weekly), corpo: codexBlock(false) }]
+      : [],
+  contas: { titulo: "Codex", render: renderCodexCard, atualizar: (forcar) => refreshCodex(forcar) },
   ligar() {
     void refreshCodex();
     clearInterval(codexTimer);
@@ -561,25 +516,6 @@ export const recursoCodex: Recurso = {
   desligar() {
     clearInterval(codexTimer);
     codex = null;
-    renderFooter();
-    return true;
-  },
-};
-
-export const recursoGrok: Recurso = {
-  id: "grok",
-  nome: "Grok",
-  descricao: "Contas do Grok Build (xAI) com o uso no rodapé e na janela de contas.",
-  icone: "sparkles",
-  disponivel: () => !!api.grokAccounts,
-  ligar() {
-    void refreshGrok();
-    clearInterval(grokTimer);
-    grokTimer = window.setInterval(() => void refreshGrok(), 3 * 60_000);
-  },
-  desligar() {
-    clearInterval(grokTimer);
-    grok = [];
     renderFooter();
     return true;
   },

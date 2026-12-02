@@ -407,7 +407,7 @@ input.rename {
 .acc-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--s-done); flex: none; }
 .acc-mark { display: flex; flex: none; }
 .acc-mark.m-claude { color: #d97757; }
-.acc-mark.m-codex, .acc-mark.m-grok { color: var(--text-2); }
+.acc-mark.m-codex, .acc-mark.m-ext { color: var(--text-2); }
 .acc-peak { margin-left: auto; font-size: 11px; font-weight: 500; font-variant-numeric: tabular-nums; color: var(--muted); }
 .acc-peak.lo { color: var(--s-done); }
 .acc-peak.mid { color: var(--s-busy); }
@@ -1688,6 +1688,15 @@ body.mobile .chat-cwd { display: none; }
 .snav-tabs { display: contents; }
 .rec-row .rec-ic { flex: none; display: grid; place-items: center; width: 30px; height: 30px; border-radius: 8px; background: var(--surface-2); color: var(--text-2, var(--muted)); margin-right: 2px; }
 .backdrop.over { z-index: 60; }
+/* Plugins (docs/PLUGINS_SPEC.md) */
+.plug-row { cursor: default; align-items: flex-start; }
+.plug-tag { font-size: 10px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; padding: 1px 6px; border-radius: 999px; background: var(--surface-2); color: var(--muted); margin-left: 4px; vertical-align: 1px; }
+.plug-meta .link { font-size: inherit; padding: 0; }
+.plug-erro { color: var(--danger) !important; }
+.plug-perm { margin: 6px 0 2px; padding-left: 18px; font-size: 12px; color: var(--text-2); }
+.plug-perm li { margin: 2px 0; }
+.plug-sw { display: flex; align-items: center; cursor: pointer; align-self: center; }
+.modal.confirm .plug-perm { text-align: left; }
 #docker-view { flex: 1; min-height: 0; display: flex; flex-direction: column; background: var(--bg); }
 #docker-view[hidden] { display: none; }
 .dk-search-wrap { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 10px; border: 1px solid var(--border); border-radius: 7px; background: var(--bg); color: var(--muted); }

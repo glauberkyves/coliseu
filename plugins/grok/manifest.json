@@ -1,0 +1,14 @@
+{
+  "id": "grok",
+  "nome": "Grok",
+  "versao": "1.0.0",
+  "descricao": "Contas do Grok Build (xAI) com o uso no rodapé e na janela de contas.",
+  "autor": "Coliseu",
+  "coliseu": ">=0.8.0",
+  "permissoes": {
+    "http": ["cli-chat-proxy.grok.com"],
+    "arquivos": ["$GROK_HOME", "~/.grok", "{coliseu}/grok"],
+    "comandos": ["grok"],
+    "terminal": true
+  }
+}

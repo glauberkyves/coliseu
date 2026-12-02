@@ -7,6 +7,7 @@ import type { RemoteStatus } from "./transport";
 import { esc } from "./labels";
 import { checkForUpdate, versionLine } from "./update";
 import { definir, ligado, recursos, type RecursoId } from "./recursos";
+import { cliquePlugins, secaoPlugins } from "./plugins";
 import { avisar, confirmar } from "./dialogos";
 
 export interface NotifySettings {
@@ -251,6 +252,7 @@ export function openSettings(groups: Group[], onClose: () => void, onChange: () 
       <p class="hint" style="margin:0 0 8px">Ligue só o que você usa. Desligado, o recurso some da tela, solta o atalho e para de consultar em segundo plano.</p>
       <div class="group-box">
         ${recursos()
+          .filter((r) => !r.plugin)
           .map((r) => `<label class="row toggle rec-row">
             <span class="rec-ic">${r.marca ? r.marca(16) : icon(r.icone, 16)}</span>
             <span class="tl"><b>${esc(r.nome)}</b><small>${esc(r.descricao)}</small></span>
@@ -259,6 +261,7 @@ export function openSettings(groups: Group[], onClose: () => void, onChange: () 
           </label>`)
           .join("")}
       </div>
+      ${secaoPlugins()}
       <p class="hint">Dica: arraste a borda direita da sidebar para mudar a largura; duplo clique volta ao padrão.</p>`,
     prs: `
       <h3>Pull requests</h3>
@@ -377,6 +380,15 @@ export function openSettings(groups: Group[], onClose: () => void, onChange: () 
   });
   m.addEventListener("click", (e) => {
     const t = e.target as HTMLElement;
+    if (t.closest("[data-plug]")) {
+      void cliquePlugins(t, () => {
+        if (lastTab !== "recursos") return;
+        body.innerHTML = pages().recursos;
+        m.querySelector(".snav-tabs")!.innerHTML = navHtml();
+        onChange();
+      });
+      return;
+    }
     const tab = t.closest<HTMLElement>("[data-tab]")?.dataset.tab as Tab | undefined;
     if (tab) {
       lastTab = tab;

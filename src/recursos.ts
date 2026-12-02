@@ -9,7 +9,8 @@ import { api, type Config } from "./transport";
 /** Navegador do celular (o app pelo acesso remoto): sem as features do PC. */
 export const MOBILE = !api.native && (matchMedia("(pointer: coarse)").matches || innerWidth < 820);
 
-export type RecursoId = "janelas" | "arquivos" | "gravar" | "navegador" | "prs" | "chat" | "codex" | "grok" | "docker" | "notas";
+/** Os internos ("janelas", "prs", "codex"…) e os de plugins (o id do manifest). */
+export type RecursoId = string;
 
 /** O pedaço do main.ts que os recursos usam. */
 export interface Host {
@@ -51,6 +52,18 @@ export interface Recurso {
   atalhos?: Record<string, () => void>;
   /** Tela própria: o elemento `#<id>-view` fica visível quando ela está aberta. */
   tela?: { id: string; abrir?(): void };
+  /** Contas no rodapé (uma entrada por conta logada). */
+  rodape?(): EntradaRodape[];
+  /** Seção na janela de Contas. */
+  contas?: {
+    titulo: string;
+    /** Desenha os cartões dentro de `el` (chamado de novo a cada mudança). */
+    render(el: HTMLElement): void;
+    /** Botão ↻ da janela (forcar = ignorar o cache). */
+    atualizar?(forcar: boolean): void | Promise<void>;
+  };
+  /** Veio de um plugin (docs/PLUGINS_SPEC.md): aparece na seção Plugins. */
+  plugin?: boolean;
 
   /** Começa consultas e escutas (ao abrir o app ou ao ligar). */
   ligar(host: Host): void;
@@ -58,13 +71,52 @@ export interface Recurso {
   desligar(host: Host): Promise<boolean> | boolean | void;
 }
 
+export interface EntradaRodape {
+  /** SVG do logo (na cor do texto). */
+  marca: string;
+  /** Dica do logo (padrão: o nome do recurso). */
+  titulo?: string;
+  nome: string;
+  plano?: string | null;
+  /** Maior uso (%), para o rodapé recolhido. */
+  pico: number | null;
+  /** HTML com as barras de uso (rodapé aberto). */
+  corpo: string;
+}
+
 const lista: Recurso[] = [];
 const rodando = new Set<RecursoId>();
 let host: Host | null = null;
 
 export function registrar(...rs: Recurso[]) {
-  lista.push(...rs);
+  for (const r of rs) {
+    if (lista.some((x) => x.id === r.id)) throw new Error(`já existe um recurso "${r.id}"`);
+    lista.push(r);
+    // Registrado depois da abertura (plugin): liga na hora.
+    if (host && ligado(r.id) && r.disponivel()) {
+      rodando.add(r.id);
+      r.ligar(host);
+      host.render();
+    }
+  }
 }
+
+/** Tira um recurso (plugin removido): desliga antes, se estava rodando. */
+export async function desregistrar(id: RecursoId) {
+  const i = lista.findIndex((x) => x.id === id);
+  if (i < 0) return;
+  const r = lista[i];
+  if (rodando.has(id) && host) {
+    await r.desligar(host);
+    rodando.delete(id);
+    if (r.tela && host.view() === r.tela.id) host.setView("terms");
+  }
+  lista.splice(i, 1);
+  host?.render();
+}
+
+/** Já está na lista (registrado)? */
+export const registrado = (id: RecursoId) => lista.some((r) => r.id === id);
 
 /** Todos os recursos desta plataforma (para a aba Recursos). */
 export const recursos = () => lista.filter((r) => r.disponivel());

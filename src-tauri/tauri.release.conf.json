@@ -1,6 +1,10 @@
 {
   "bundle": {
     "createUpdaterArtifacts": true,
-    "resources": { "../sidecar/dist/agent.mjs": "sidecar/agent.mjs" }
+    "resources": {
+      "../sidecar/dist/agent.mjs": "sidecar/agent.mjs",
+      "../plugins/grok/manifest.json": "plugins/grok/manifest.json",
+      "../plugins/grok/main.js": "plugins/grok/main.js"
+    }
   }
 }

@@ -24,7 +24,7 @@ Duas etapas:
 | **Pull requests** | item com contador, Ctrl+Shift+P, consulta ao `gh` a cada 60 s, avisos de PR | ligado | some o item, o atalho e os avisos; para a consulta. (Hoje é o "Acompanhar minhas PRs") |
 | **Modo chat** | botão Chat ⇄ Terminal | ligado | some o botão. Chats abertos continuam até voltar para o terminal |
 | **Codex** | uso do Codex no rodapé e na janela de contas, consulta a cada 3 min | ligado (só aparece com o `codex` logado) | some do rodapé e da janela; para a consulta. (Era o "Mostrar o Codex no rodapé") |
-| **Grok** | contas do Grok no rodapé e na janela de contas, consulta a cada 3 min | ligado (só aparece com uma conta logada) | some do rodapé e da janela; para a consulta |
+| **Grok** | contas do Grok no rodapé e na janela de contas, consulta a cada 3 min. Desde a 0.8.0 é um **plugin** (docs/PLUGINS_SPEC.md) | ligado (só aparece com uma conta logada) | some do rodapé e da janela; para a consulta |
 | **Docker** | item na barra (com o nº de containers rodando), Ctrl+Shift+K, tela de containers, consulta ao `docker ps` (2,5 s com a tela aberta, 15 s fechada; 5 min sem docker instalado) | **desligado** | some o item, o atalho e a tela; para a consulta. Sem o `docker` instalado, o item não aparece mesmo ligado |
 | **Notas** | botão na barra de abas, Ctrl+Shift+J / ⌘J, painel lateral (divide o espaço com Arquivos) | **desligado** | some o botão e o painel; o que estava esperando para salvar é salvo na hora |
 
@@ -133,7 +133,8 @@ inteira para o recurso não deixaria nada mais simples.
 | Gravar etapas | `gravacao-ui.ts` (saiu do `main.ts`) | botão (10); o atalho global é do backend |
 | Navegador | `main.ts` | só liga/desliga (o 🌐 e a aba consultam `ligado`) |
 | Modo chat | `main.ts` | botão (40) e o item do menu; chats abertos seguem |
-| Codex, Grok | `accounts.ts` | só as consultas e o rodapé |
+| Codex | `accounts.ts` | só as consultas e o rodapé |
+| Grok | `plugins/grok/main.js` (plugin) | só as consultas e o rodapé |
 | Docker | `docker.ts` (+ `logviewer.ts`) | nav (com logo e `visivel`), atalho K, tela `docker`; padrão desligado |
 | Notas | `notes.ts` | botão (75), atalhos J e ⌘J; padrão desligado |
 
@@ -148,7 +149,7 @@ próprios comandos, e o `config::recurso` decide o que roda em segundo plano.
   - ao desligar, somem o item, o botão, o atalho e a aba;
   - ao religar, tudo volta sem reiniciar o app.
 - **Consultas:** com tudo desligado, nenhuma chamada a `procs_status`,
-  `prs_get`, `codex_account` ou `grok_accounts`, e nenhuma leitura de conversa
+  `prs_get`, `codex_account` ou `plugin_http` do Grok, e nenhuma leitura de conversa
   pelo `navegador::uso` (contar no log de depuração).
 - **Ctrl+Shift+G liberado:** com Gravar etapas desligado, apertar o atalho não
   abre nada.

@@ -6,10 +6,10 @@ mod config;
 mod context;
 mod files;
 mod gravacao;
-mod grok;
 mod notify;
 mod navegador;
 mod onboard;
+mod plugins;
 mod update;
 mod platform;
 mod procinfo;
@@ -518,26 +518,81 @@ async fn codex_account(force: Option<bool>) -> codex::CodexAccount {
     codex::account_live(force.unwrap_or(false)).await
 }
 
-#[tauri::command]
-async fn grok_accounts(force: Option<bool>) -> Vec<grok::GrokAccount> {
-    grok::list(force.unwrap_or(false)).await
-}
+// ---------- Plugins (docs/PLUGINS_SPEC.md) ----------
 
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-struct GrokAdd {
-    home: String,
-    installed: bool,
+#[tauri::command]
+fn plugins_listar() -> Vec<plugins::PluginInfo> {
+    plugins::listar()
 }
 
 #[tauri::command]
-fn grok_add() -> Res<GrokAdd> {
-    Ok(GrokAdd { home: grok::add().map_err(err)?, installed: grok::installed() })
+fn plugin_codigo(id: String) -> Res<String> {
+    plugins::codigo(&id)
 }
 
 #[tauri::command]
-fn grok_remove(id: String) -> Res<()> {
-    grok::remove(&id).map_err(err)
+fn plugin_instalar_oficial(id: String) -> Res<()> {
+    plugins::instalar_oficial(&id)
+}
+
+#[tauri::command]
+fn plugin_ver_pasta(pasta: String) -> Res<plugins::Manifest> {
+    plugins::ver_pasta(&pasta)
+}
+
+#[tauri::command]
+fn plugin_instalar_pasta(pasta: String) -> Res<plugins::Manifest> {
+    plugins::instalar_pasta(&pasta)
+}
+
+#[tauri::command]
+fn plugin_remover(id: String) -> Res<()> {
+    plugins::remover(&id)
+}
+
+#[tauri::command]
+async fn plugin_http(id: String, url: String, opcoes: Option<plugins::HttpOpcoes>) -> Res<plugins::HttpResposta> {
+    plugins::http(&id, &url, opcoes.unwrap_or_default()).await
+}
+
+#[tauri::command]
+fn plugin_ler(id: String, caminho: String) -> Res<Option<String>> {
+    plugins::ler(&id, &caminho)
+}
+
+#[tauri::command]
+fn plugin_listar_pasta(id: String, caminho: String) -> Res<Vec<plugins::Entrada>> {
+    plugins::listar_pasta(&id, &caminho)
+}
+
+#[tauri::command]
+fn plugin_caminho(id: String, caminho: String) -> Res<String> {
+    plugins::caminho(&id, &caminho)
+}
+
+#[tauri::command]
+fn plugin_existe(id: String, caminho: String) -> Res<bool> {
+    plugins::existe(&id, &caminho)
+}
+
+#[tauri::command]
+fn plugin_criar_pasta(id: String, caminho: String) -> Res<()> {
+    plugins::criar_pasta(&id, &caminho)
+}
+
+#[tauri::command]
+fn plugin_remover_caminho(id: String, caminho: String) -> Res<()> {
+    plugins::remover_caminho(&id, &caminho)
+}
+
+#[tauri::command]
+fn plugin_instalado(id: String, cmd: String) -> Res<bool> {
+    plugins::instalado(&id, &cmd)
+}
+
+#[tauri::command]
+fn plugin_env(nome: String) -> Option<String> {
+    std::env::var(nome).ok().filter(|v| !v.is_empty())
 }
 
 #[tauri::command]
@@ -1001,9 +1056,21 @@ pub fn run() {
             account_login_finish,
             account_remove,
             codex_account,
-            grok_accounts,
-            grok_add,
-            grok_remove,
+            plugins_listar,
+            plugin_codigo,
+            plugin_instalar_oficial,
+            plugin_ver_pasta,
+            plugin_instalar_pasta,
+            plugin_remover,
+            plugin_http,
+            plugin_ler,
+            plugin_listar_pasta,
+            plugin_caminho,
+            plugin_existe,
+            plugin_criar_pasta,
+            plugin_remover_caminho,
+            plugin_instalado,
+            plugin_env,
             prs_get,
             prs_repo_groups,
             prs_whoami,
