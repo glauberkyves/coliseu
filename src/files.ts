@@ -1,6 +1,7 @@
 import { api, type FsEntry, type Group } from "./transport";
 import { icon, type IconName } from "./icons";
 import { esc } from "./labels";
+import { syncPlan } from "./files-sync";
 import { MOBILE, type Recurso } from "./recursos";
 
 export interface FilesHost {
@@ -20,6 +21,7 @@ const listings = new Map<string, FsEntry[]>();
 const loading = new Set<string>();
 const expanded = new Set<string>();
 const openGroups = new Set<string>();
+const syncing = new Set<string>();
 let host: FilesHost;
 let root: HTMLElement;
 let seenActive: string | undefined;
@@ -136,6 +138,7 @@ export function renderFiles() {
           <span class="fx-chev">${icon(open ? "chevronDown" : "chevronRight", 12)}</span>
           <span class="dot"></span><span class="fx-gname">${esc(g.name)}</span>
           ${folders.length ? `<span class="fx-gcount">${folders.length}</span>` : ""}
+          ${folders.length ? `<button class="icon fx-gadd fx-gsync" data-act="sync" data-gid="${g.id}" title="Sincronizar arquivos do disco">${icon("refresh", 13, syncing.has(g.id) ? "spin" : "")}</button>` : ""}
           <button class="icon fx-gadd" data-act="add" data-gid="${g.id}" title="Adicionar pasta">${icon("plus", 14)}</button>
         </div>
         ${content}
@@ -149,6 +152,26 @@ function refreshAll() {
   const paths = [...expanded];
   listings.clear();
   paths.forEach((p) => void load(p));
+}
+
+/**
+ * Relê do disco as pastas de um grupo (raízes e subpastas abertas). A listagem antiga
+ * fica na tela até a nova chegar, para a árvore não piscar "carregando…".
+ *
+ * @param g grupo cujo botão de sync foi clicado
+ */
+async function syncGroup(g: Group) {
+  if (syncing.has(g.id)) return;
+  const { reload, drop } = syncPlan(foldersOf(g), expanded, listings.keys());
+  drop.forEach((p) => listings.delete(p));
+  syncing.add(g.id);
+  renderFiles();
+  try {
+    await Promise.all(reload.map(load));
+  } finally {
+    syncing.delete(g.id);
+    renderFiles();
+  }
 }
 
 function menuFor(path: string, gid: string, dir: boolean, x: number, y: number, isRoot = false) {
@@ -254,6 +277,11 @@ export function initFiles(h: FilesHost) {
       if (g) void removeFolder(g, row.dataset.path!);
       return;
     }
+    if (act === "sync") {
+      const g = host.groups().find((x) => x.id === t.closest<HTMLElement>("[data-gid]")!.dataset.gid);
+      if (g) void syncGroup(g);
+      return;
+    }
     if (act === "add") {
       const g = host.groups().find((x) => x.id === t.closest<HTMLElement>("[data-gid]")!.dataset.gid);
       if (g) void addFolder(g);
@@ -280,7 +308,11 @@ export function initFiles(h: FilesHost) {
     ev.preventDefault();
     if (row) return menuFor(row.dataset.path!, row.dataset.gid!, !!row.dataset.dir, ev.clientX, ev.clientY, !!row.dataset.root);
     const g = host.groups().find((x) => x.id === gh!.dataset.gid);
-    if (g) host.contextMenu(ev.clientX, ev.clientY, [["Adicionar pasta", () => addFolder(g), "plus"]]);
+    if (g)
+      host.contextMenu(ev.clientX, ev.clientY, [
+        ["Adicionar pasta", () => addFolder(g), "plus"],
+        ["Sincronizar arquivos", () => syncGroup(g), "refresh"],
+      ]);
   });
 
   bindPanelResize(root.querySelector(".files-resize") as HTMLElement, () => host.onResize());
