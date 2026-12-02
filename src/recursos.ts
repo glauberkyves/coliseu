@@ -4,7 +4,7 @@
 // desligar. O main.ts só percorre a lista.
 import type { IconName } from "./icons";
 import { settings, saveSettings } from "./settings";
-import { api, type Config } from "./transport";
+import { api, type Config, type TermStatus } from "./transport";
 
 /** Navegador do celular (o app pelo acesso remoto): sem as features do PC. */
 export const MOBILE = !api.native && (matchMedia("(pointer: coarse)").matches || innerWidth < 820);
@@ -28,6 +28,10 @@ export interface Host {
   render(): void;
   /** Devolve o foco ao terminal ativo. */
   focar(): void;
+  /** Status dos terminais (última leitura, a cada 1,5 s). */
+  status(): Record<string, TermStatus>;
+  /** Chamado a cada leitura nova do status, com a anterior. Devolve o "parar de ouvir". */
+  aoStatus(cb: (antes: Record<string, TermStatus>, depois: Record<string, TermStatus>) => void): () => void;
 }
 
 export interface Recurso {
@@ -65,6 +69,8 @@ export interface Recurso {
   /** Veio de um plugin (docs/PLUGINS_SPEC.md): aparece na seção Plugins. */
   plugin?: boolean;
 
+  /** Antes de ligar pela aba Recursos (ex.: confirmar um download). false = continua desligado. */
+  antesDeLigar?(host: Host): Promise<boolean> | boolean;
   /** Começa consultas e escutas (ao abrir o app ou ao ligar). */
   ligar(host: Host): void;
   /** Para tudo e limpa o que mostrou. false = o usuário cancelou. */
@@ -147,6 +153,7 @@ export async function definir(id: RecursoId, on: boolean): Promise<boolean> {
     rodando.delete(id);
     if (r.tela && host.view() === r.tela.id) host.setView("terms");
   }
+  if (on && !rodando.has(id) && r.antesDeLigar && !(await r.antesDeLigar(host))) return false;
   settings.recursos[id] = on;
   saveSettings();
   if (on && !rodando.has(id) && r.disponivel()) {

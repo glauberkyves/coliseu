@@ -32,6 +32,7 @@ import { carregarPlugins } from "./plugins";
 import { initGravacao, recursoGravar } from "./gravacao-ui";
 import { ativo, ativos, atalhoDe, iniciarRecursos, ligado, MOBILE, registrar, type Host, type Recurso } from "./recursos";
 import { previousTerm, touchRecent } from "./recent";
+import { recursoVoz } from "./voz-ui";
 import { escolher } from "./dialogos";
 
 // ---------- Estado ----------
@@ -1708,6 +1709,8 @@ function detectEvents(prev: Record<string, TermStatus>, next: Record<string, Ter
 }
 
 let lastRender = 0;
+/** Recursos que acompanham as transições do status (Host.aoStatus). */
+const statusOuvintes = new Set<(antes: Record<string, TermStatus>, depois: Record<string, TermStatus>) => void>();
 
 /** Terminal à vista agora (no app, na home, nenhum: o painel ativo fica escondido). */
 const viewingPane = () => (document.hasFocus() && !isAppHome() ? activePaneId() : undefined);
@@ -1755,6 +1758,7 @@ async function readStatus() {
     }
     for (const tid of unseen) if (!next[tid]?.claude) unseen.delete(tid);
     detectEvents(status, next);
+    for (const cb of statusOuvintes) cb(status, next);
     trackStates(next);
     const changed = JSON.stringify(next) !== JSON.stringify(status);
     status = next;
@@ -1975,7 +1979,7 @@ const recursoNavegador: Recurso = {
 };
 
 // Ordem: a mesma da barra lateral e da aba Recursos.
-registrar(recursoPrs, recursoArquivos, recursoJanelas, recursoDocker, recursoNotas, recursoGravar, recursoNavegador, recursoChat, recursoCodex);
+registrar(recursoPrs, recursoArquivos, recursoJanelas, recursoDocker, recursoNotas, recursoGravar, recursoNavegador, recursoChat, recursoVoz, recursoCodex);
 TELAS.push(...[recursoPrs, recursoArquivos, recursoJanelas, recursoDocker].filter((r) => r.tela));
 
 const recursoHost: Host = {
@@ -1989,6 +1993,11 @@ const recursoHost: Host = {
   escolher: choiceDialog,
   render,
   focar: focusActive,
+  status: () => status,
+  aoStatus(cb) {
+    statusOuvintes.add(cb);
+    return () => statusOuvintes.delete(cb);
+  },
 };
 
 void boot();

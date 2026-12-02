@@ -12,6 +12,7 @@ mod navegador;
 mod onboard;
 mod plugins;
 mod update;
+mod voz;
 mod platform;
 mod procinfo;
 mod procs;
@@ -529,6 +530,63 @@ fn plugins_listar() -> Vec<plugins::PluginInfo> {
 #[tauri::command]
 fn plugin_codigo(id: String) -> Res<String> {
     plugins::codigo(&id)
+}
+
+// ---------- Voz (docs/AO_VIVO_SPEC.md) ----------
+
+#[tauri::command]
+fn voz_estado() -> voz::Estado {
+    voz::estado()
+}
+
+#[tauri::command]
+async fn voz_catalogo() -> Res<Vec<voz::VozCatalogo>> {
+    voz::catalogo().await
+}
+
+#[tauri::command]
+async fn voz_instalar_motor(app: AppHandle) -> Res<()> {
+    voz::instalar_motor(&app).await
+}
+
+#[tauri::command]
+async fn voz_instalar(app: AppHandle, id: String) -> Res<()> {
+    voz::instalar_voz(&app, &id).await
+}
+
+#[tauri::command]
+async fn voz_adicionar(caminho: String) -> Res<String> {
+    tauri::async_runtime::spawn_blocking(move || voz::adicionar_voz(std::path::Path::new(&caminho))).await.map_err(err)?
+}
+
+#[tauri::command]
+fn voz_ficha(id: String) -> Res<String> {
+    voz::ficha(&id)
+}
+
+#[tauri::command]
+fn voz_remover(id: String) -> Res<()> {
+    voz::remover_voz(&id)
+}
+
+#[tauri::command]
+fn voz_remover_tudo() -> Res<()> {
+    voz::remover_tudo()
+}
+
+#[tauri::command]
+fn voz_falar(app: AppHandle, texto: String, voz: String, escala: f64, term: Option<String>) -> Res<()> {
+    voz::falar(&app, &texto, &voz, escala, term)
+}
+
+#[tauri::command]
+fn voz_parar() {
+    voz::parar()
+}
+
+#[tauri::command]
+async fn claude_ultima_resposta(session_id: String) -> Res<Option<String>> {
+    tauri::async_runtime::spawn_blocking(move || voz::ultima_resposta(&session_id)).await.map_err(err)
 }
 
 #[tauri::command]
@@ -1087,6 +1145,17 @@ pub fn run() {
             plugin_remover_caminho,
             plugin_instalado,
             plugin_env,
+            voz_estado,
+            voz_catalogo,
+            voz_instalar_motor,
+            voz_instalar,
+            voz_adicionar,
+            voz_ficha,
+            voz_remover,
+            voz_remover_tudo,
+            voz_falar,
+            voz_parar,
+            claude_ultima_resposta,
             prs_get,
             prs_repo_groups,
             prs_whoami,

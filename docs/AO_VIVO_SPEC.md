@@ -20,7 +20,8 @@ Wayland (ver §10).
 | Tema | Decisão | Motivo |
 |---|---|---|
 | Forma | **Recurso nativo** do Coliseu (registro de `recursos.ts`), **não plugin**. O usuário só liga ou desliga | Precisa de microfone, processos, janela própria e terminal já aberto — capacidades que não vale abrir para plugins |
-| Voz (falar) | **Vozes do Piper** (modelo ONNX + fonemas do espeak-ng) rodadas **dentro do Coliseu**, em Rust (`ort` + espeak-ng), sem o programa do Piper | Grátis, offline, voz natural. O binário pronto do Piper (2023) travou com as vozes atuais (1.5) e o Piper atual (1.8) é pacote Python GPL-3 — o Coliseu não deve depender de Python |
+| Voz (falar) | **Vozes do Piper** pelo **motor de voz**: o programa do Piper 1.8 (`libpiper`, código oficial) compilado no nosso CI e publicado como pacote (`scripts/voz-motor.sh`, workflow `voz-motor`, release `voz-motor-N`, pré-release). O Coliseu baixa ao ligar a Voz e o chama **por fora**: processo aberto que recebe uma frase por linha e devolve um WAV | Grátis, offline, voz natural. Piper e espeak-ng são GPL-3 e o Coliseu é MIT: nada GPL é ligado ao Coliseu. Sem Python. O binário pronto do Piper (2023) não roda as vozes atuais (pedem Piper 1.5+) |
+| Pacote do motor | `piper_exe` + `libpiper.so` + `libonnxruntime.so.1` (NuGet oficial da Microsoft, SHA-256 conferido; o link das releases do GitHub não existe mais) + `espeak-ng-data` + licenças (~17 MB). Código-fonte correspondente publicado junto (`coliseu-voz-motor-fontes.tar.gz`). O Coliseu confere o SHA-256 fixo no código antes de extrair; o tar recusa caminho ou link para fora | Download verificável e reproduzível (mesmo SHA-256 em duas montagens) |
 | Tocar o áudio | Fora do WebKitGTK, pelo servidor de som **que está ativo** (ver Áudio abaixo) | Evita os limites de mídia do WebKitGTK |
 | Voz reserva | `spd-say` (speech-dispatcher) | Já vem no Ubuntu; robótica, mas funciona sem baixar nada |
 | Transcrição | **whisper.cpp** pelo crate `whisper-rs`, modelo `small` quantizado (~190 MB), idioma `pt` | Grátis, offline, bom em português; sem programa externo para instalar |
@@ -31,7 +32,7 @@ Wayland (ver §10).
 | Envio | O texto vai para o terminal como digitado + Enter (mesmo caminho do índice da gravação) | Tudo fica visível no terminal; mesma sessão, mesma conta |
 | Saber o que o Claude faz | `~/.claude/sessions/<pid>.json` (busy / idle / waiting, já lido em `agents.rs`) + o `.jsonl` da conversa (já achado em `context.rs`) | Sem hooks; mesmo dado que as notificações usam |
 | Visão | Print da área escolhida (seleção / tela / janela — o painel da gravação) a cada fala, com o caminho no texto enviado | Reaproveita `gravacao/x11.rs`; o Claude abre só se precisar |
-| Downloads | voz + espeak-ng-data + modelo do whisper (~0,3 GB) em `{coliseu}/voz/`, só com confirmação, conferindo SHA-256 | Nada é baixado sem o usuário ver |
+| Downloads | Motor (~17 MB, SHA-256 fixo) + voz (~63 MB, do repositório oficial de vozes, tamanho conferido com o catálogo) em `{coliseu}/voz/`; o modelo do whisper entra no passo 2. Só com confirmação | Nada é baixado sem o usuário ver |
 
 ## 3. Janela flutuante
 
@@ -100,17 +101,20 @@ A **última resposta de texto** do turno (do `.jsonl`), limpa para ouvir:
 - mais de ~600 caracteres → lê até o fim da frase perto disso e diz "o resto está
   no terminal".
 
-Aguardando permissão: "O Claude está pedindo permissão para <ferramenta>.
-Responda no terminal." — uma vez por pedido.
+Parou esperando a pessoa: "O Claude está esperando você: <motivo>. Responda no
+terminal." (motivo: o mesmo texto das notificações, ex.: "pedido de permissão") —
+uma vez por pedido.
 
 ## 6. Ligar, desligar e onde aparece
 
-**Configurações → Recursos → Modo ao vivo**: um interruptor, como os outros
-recursos. **Vem desligado.** É a única escolha obrigatória do usuário.
+**Configurações → Recursos → Voz**: um interruptor, como os outros recursos.
+**Vem desligado.** É a única escolha obrigatória do usuário. (No passo 2 o mesmo
+recurso ganha o modo ao vivo.)
 
-- **Ao ligar pela primeira vez:** mostra o que será baixado (voz pt-BR,
-  modelo do whisper; ~0,3 GB) e baixa só se confirmar. Sem confirmar, o
-  interruptor volta para desligado.
+- **Ao ligar pela primeira vez:** mostra o que será baixado (motor de voz
+  ~17 MB e a voz pt-BR ~63 MB; o modelo do whisper no passo 2) e baixa só se
+  confirmar, com o progresso no canto da tela. Sem confirmar, ou se o download
+  falhar, o interruptor volta para desligado.
 - **Ligado:** aparecem o botão na barra de abas (ao lado do microfone do ditado,
   só no app do PC) e o atalho global (§11) que inicia/encerra o modo ao vivo no
   terminal ativo.
@@ -132,28 +136,34 @@ Uma voz do Piper são dois arquivos (`.onnx` + `.onnx.json`, ~63 MB). Em
 - **Catálogo do Piper** (`voices.json` do repositório oficial de vozes): 190
   vozes em 63 idiomas; em português: `pt_BR-faber`, `pt_BR-cadu`, `pt_BR-jeff`,
   `pt_BR-edresson` (qualidade baixa) e `pt_PT-tugão`. Filtra pelo idioma, mostra a
-  licença de cada uma, **ouvir amostra** (frase curta gerada depois de baixar, ou
-  a amostra pública antes) e **baixar**. A primeira voz vem no download inicial: **`pt_BR-faber`, sem efeito,
+  licença de cada uma (**Ficha**: o `MODEL_CARD`, baixado junto), **ouvir** (frase
+  de teste, depois de baixar) e **baixar**. A primeira voz vem no download inicial: **`pt_BR-faber`, sem efeito,
   velocidade 1,12** (um pouco mais lenta que o normal) — escolhida ouvindo as
   amostras.
 - **Adicionar de arquivo**: escolher um `.onnx` (o `.onnx.json` ao lado é
   obrigatório). Para vozes da comunidade ou treinadas pelo usuário — inclusive
   com a própria voz; o treino é feito fora do Coliseu. O Coliseu só confere que
-  o Coliseu consegue carregar e gerar uma frase de teste.
+  o motor consegue carregar e gerar uma frase de teste.
 - **Voz do sistema** (`spd-say`): sempre na lista, sem download.
-- Por voz: **velocidade** (o `length_scale` da voz) e **remover**. Não dá para
-  remover a voz ativa sem escolher outra.
+- Por voz: **velocidade** (Rápida 0,9 · Normal 1,0 · Calma 1,12 · Lenta 1,25 — o
+  `length_scale` da voz) e **remover**. Não dá para remover a voz ativa sem
+  escolher outra.
+- **Remover arquivos baixados** apaga o motor e todas as vozes e desliga o
+  recurso (ligar de novo baixa outra vez).
 
 Ficam em `{coliseu}/voz/vozes/<nome>/`. Voz de arquivo é copiada para lá (o
 original pode ser apagado).
 
 ## 7. Entrega em passos
 
-1. **Resposta falada.** O recurso "Modo ao vivo" nas Configurações (ligar com
-   download confirmado, desligar, remover arquivos), voz rodando em Rust,
-   limpeza do texto (§5), botão de alto-falante por terminal: quando o Claude daquele terminal termina, fala a
-   resposta. Pular / parar. `spd-say` como reserva. Vozes (§6): catálogo,
-   adicionar de arquivo, velocidade, remover.
+1. **Resposta falada.** O recurso "Voz" nas Configurações (ligar com download
+   confirmado, desligar, remover arquivos), motor de voz por fora, limpeza do
+   texto (§5), botão 🔊 por terminal (na barra de abas, só com Claude no
+   terminal; vale até fechar o app): quando o Claude daquele terminal termina,
+   fala a resposta; clicar enquanto fala para; o Claude voltar a trabalhar
+   também para. `spd-say` como reserva. Vozes (§6): catálogo, adicionar de
+   arquivo, velocidade, remover. A primeira frase toca enquanto a próxima é
+   gerada.
 2. **Ao vivo.** Microfone + detector de silêncio + whisper + envio + a janela
    flutuante com estados e passos (§3, §4). Download do modelo do whisper.
 3. **Visão.** Escolher a área (painel da gravação), print a cada fala, caminho
@@ -199,6 +209,5 @@ Cada passo é testado no Xvfb e aprovado antes do próximo.
 - Licença de cada voz do Piper (vem no cartão de cada uma): oferecer só vozes
   que permitam uso e redistribuição do download. `pt_BR-cadu`, `faber` e `jeff`
   foram treinadas com dados CC0.
-
 - Modelo do whisper: `small` (melhor) × `base` (mais rápido) — decidir medindo no
   passo 2.

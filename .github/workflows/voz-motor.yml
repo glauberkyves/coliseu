@@ -1,0 +1,45 @@
+# Monta o pacote do motor de voz (scripts/voz-motor.sh) e publica numa release
+# própria, marcada como pré-release (a "latest" é a do app: o atualizador lê o
+# latest.json de lá). O Coliseu baixa o pacote daqui conferindo o SHA-256 fixo
+# em src-tauri/src/voz.rs. Ver docs/AO_VIVO_SPEC.md.
+name: voz-motor
+
+on:
+  push:
+    tags:
+      - "voz-motor-*"
+
+jobs:
+  linux:
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Ferramentas de compilação
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake ninja-build
+
+      - name: Compila e empacota
+        run: scripts/voz-motor.sh "$RUNNER_TEMP/voz" | tee "$RUNNER_TEMP/sha.txt"
+
+      - name: Publica
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          SHA=$(cut -d' ' -f1 "$RUNNER_TEMP/sha.txt")
+          cat > "$RUNNER_TEMP/notas.md" <<NOTAS
+          Motor de voz do Coliseu: o programa do Piper (GPL-3) compilado do código oficial, com o onnxruntime (MIT) e os dados do espeak-ng (GPL-3). O Coliseu baixa este pacote ao ligar a Voz e o chama como programa à parte.
+
+          - Pacote: \`coliseu-voz-motor-linux-x86_64.tar.gz\` — SHA-256 \`$SHA\`
+          - Código-fonte correspondente: \`coliseu-voz-motor-fontes.tar.gz\` (Piper e espeak-ng exatamente como compilados)
+          - Como montar: \`scripts/voz-motor.sh\` neste repositório
+          NOTAS
+          gh release create "$GITHUB_REF_NAME" \
+            "$RUNNER_TEMP/voz/coliseu-voz-motor-linux-x86_64.tar.gz" \
+            "$RUNNER_TEMP/voz/coliseu-voz-motor-fontes.tar.gz" \
+            --title "Motor de voz ($GITHUB_REF_NAME)" \
+            --notes-file "$RUNNER_TEMP/notas.md" \
+            --prerelease --latest=false
