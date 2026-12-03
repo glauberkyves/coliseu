@@ -161,9 +161,16 @@ export interface CodexAccount {
   updatedAt: number;
 }
 
+export interface ModelUsage {
+  model: string;
+  span: string;
+  window: UsageWindow;
+}
+
 export interface Usage {
   fiveHour?: UsageWindow | null;
   sevenDay?: UsageWindow | null;
+  models?: ModelUsage[];
   error?: string | null;
   fetchedAt: number;
   stale?: boolean;

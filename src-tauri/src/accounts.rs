@@ -81,9 +81,19 @@ pub struct Window {
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default)]
 #[serde(rename_all = "camelCase")]
+pub struct ModelWindow {
+    pub model: String,
+    pub span: String,
+    pub window: Window,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, Default)]
+#[serde(rename_all = "camelCase")]
 pub struct Usage {
     pub five_hour: Option<Window>,
     pub seven_day: Option<Window>,
+    #[serde(default)]
+    pub models: Vec<ModelWindow>,
     pub error: Option<String>,
     /// Quando os números (five_hour/seven_day) foram obtidos.
     pub fetched_at: u64,
@@ -1027,6 +1037,42 @@ async fn refresh(id: &str, creds: &mut Value) -> anyhow::Result<()> {
     write_secret(&profile_dir(id).join(CREDS), creds)
 }
 
+fn model_windows(v: &Value) -> Vec<ModelWindow> {
+    let mut out: Vec<ModelWindow> = v["limits"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|l| {
+            let model = l["scope"]["model"]["display_name"].as_str().filter(|m| !m.is_empty())?;
+            let span = if l["group"].as_str() == Some("session") { "5h" } else { "7d" };
+            let percent = l["percent_precise"].as_f64().or_else(|| l["percent"].as_f64())?;
+            let resets_at = l["resets_at"].as_str().map(str::to_owned);
+            Some(ModelWindow { model: model.to_owned(), span: span.into(), window: Window { percent, resets_at } })
+        })
+        .collect();
+    for (k, val) in v.as_object().into_iter().flatten() {
+        let Some((span, key)) = k.strip_prefix("seven_day_").map(|m| ("7d", m)).or_else(|| k.strip_prefix("five_hour_").map(|m| ("5h", m))) else {
+            continue;
+        };
+        if !["opus", "sonnet", "haiku", "fable"].contains(&key) {
+            continue;
+        }
+        let mut chars = key.replace('_', " ").chars().collect::<Vec<_>>();
+        if let Some(c) = chars.first_mut() {
+            *c = c.to_ascii_uppercase();
+        }
+        let model: String = chars.into_iter().collect();
+        if out.iter().any(|m| m.model.eq_ignore_ascii_case(&model) && m.span == span) {
+            continue;
+        }
+        if let Some(window) = window(val) {
+            out.push(ModelWindow { model, span: span.into(), window });
+        }
+    }
+    out.sort_by(|a, b| a.model.cmp(&b.model).then(a.span.cmp(&b.span)));
+    out
+}
+
 fn window(v: &Value) -> Option<Window> {
     Some(Window {
         percent: v.get("utilization")?.as_f64()?,
@@ -1070,6 +1116,7 @@ async fn fetch_usage(id: &str, may_refresh: bool) -> (Usage, Option<u64>) {
             Ok(v) => {
                 out.five_hour = window(&v["five_hour"]);
                 out.seven_day = window(&v["seven_day"]);
+                out.models = model_windows(&v);
             }
             Err(e) => out.error = Some(format!("resposta inválida: {e}")),
         },
@@ -1315,5 +1362,36 @@ mod owner_tests {
         assert!(!k.contains("segredo"));
         assert_eq!(Some(k), token_key(&creds("segredo", 9)));
         assert_eq!(token_key(&json!({})), None);
+    }
+}
+
+/// Limites por modelo da resposta de uso (PR #8): `limits[]` com `scope.model`.
+#[cfg(test)]
+mod model_tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn le_limites_por_modelo() {
+        let v = json!({
+            "five_hour": { "utilization": 10.0 },
+            "limits": [
+                { "kind": "session", "group": "session", "scope": null, "percent_precise": 10.0 },
+                { "kind": "weekly_scoped", "group": "weekly", "scope": { "model": { "display_name": "Fable" } }, "percent_precise": 42.5, "resets_at": "2026-12-10T00:00:00Z" }
+            ],
+            "seven_day_opus": { "utilization": 7.0 },
+            "seven_day_breakdown": { "utilization": 1.0 },
+            "seven_day_fable": { "utilization": 99.0 }
+        });
+        let m = model_windows(&v);
+        let got: Vec<_> = m.iter().map(|m| (m.model.as_str(), m.span.as_str(), m.window.percent)).collect();
+        // Fable vem do `limits` (o campo antigo não duplica); Opus do campo antigo; o resto fica de fora.
+        assert_eq!(got, vec![("Fable", "7d", 42.5), ("Opus", "7d", 7.0)]);
+    }
+
+    #[test]
+    fn sem_limites_por_modelo_nao_mostra_nada() {
+        let v = json!({ "limits": [{ "kind": "weekly_all", "group": "weekly", "scope": null, "percent_precise": 3.0 }] });
+        assert!(model_windows(&v).is_empty());
     }
 }
