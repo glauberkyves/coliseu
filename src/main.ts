@@ -1847,6 +1847,7 @@ async function boot() {
         render();
       },
       pickFolder: (start) => api.pickFolder(start),
+      dragPath: (e) => void onFileDrop(e),
       insertPath: (path) => {
         const id = activePaneId();
         if (!id) return toast("Nenhum terminal ativo");

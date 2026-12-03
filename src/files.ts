@@ -1,4 +1,4 @@
-import { api, type FsEntry, type Group } from "./transport";
+import { api, type FileDrop, type FsEntry, type Group } from "./transport";
 import { icon, type IconName } from "./icons";
 import { esc } from "./labels";
 import { syncPlan } from "./files-sync";
@@ -8,6 +8,7 @@ export interface FilesHost {
   groups(): Group[];
   activeGroupId(): string | undefined;
   insertPath(path: string): void;
+  dragPath(e: FileDrop): void;
   openFile(path: string): void;
   setFolders(groupId: string, folders: string[]): Promise<void>;
   pickFolder(start?: string): Promise<string | null>;
@@ -261,6 +262,43 @@ export function toggleFiles(open = !filesOpen()) {
   host.onResize();
 }
 
+let justDragged = false;
+
+function startDrag(ev: MouseEvent) {
+  const row = (ev.target as HTMLElement).closest<HTMLElement>(".fx-row");
+  if (ev.button !== 0 || !row || (ev.target as HTMLElement).closest("button")) return;
+  const path = row.dataset.path!;
+  const x0 = ev.clientX;
+  const y0 = ev.clientY;
+  let ghost: HTMLElement | null = null;
+  const move = (e: MouseEvent) => {
+    if (!ghost) {
+      if (Math.hypot(e.clientX - x0, e.clientY - y0) < 6) return;
+      ghost = document.createElement("div");
+      ghost.className = "fx-drag-ghost";
+      ghost.innerHTML = `${icon(row.dataset.dir ? "folder" : "file", 13)}<span>${esc(row.querySelector(".fx-name")?.textContent ?? path)}</span>`;
+      document.body.appendChild(ghost);
+      document.body.classList.add("fx-dragging");
+    }
+    e.preventDefault();
+    ghost.style.transform = `translate(${e.clientX + 12}px, ${e.clientY + 10}px)`;
+    host.dragPath({ type: "over", x: e.clientX, y: e.clientY });
+  };
+  const up = (e: MouseEvent) => {
+    window.removeEventListener("mousemove", move);
+    window.removeEventListener("mouseup", up);
+    if (!ghost) return;
+    ghost.remove();
+    document.body.classList.remove("fx-dragging");
+    justDragged = true;
+    setTimeout(() => (justDragged = false), 0);
+    if (!document.elementFromPoint(e.clientX, e.clientY)?.closest(".pane")) return host.dragPath({ type: "leave" });
+    host.dragPath({ type: "drop", x: e.clientX, y: e.clientY, paths: [path] });
+  };
+  window.addEventListener("mousemove", move);
+  window.addEventListener("mouseup", up);
+}
+
 export function initFiles(h: FilesHost) {
   host = h;
   root = document.querySelector("#files") as HTMLElement;
@@ -270,7 +308,13 @@ export function initFiles(h: FilesHost) {
     <div class="fx-body"></div><div class="files-resize" title="Arraste para ajustar · duplo clique para o tamanho padrão"></div>`;
   applyWidth(Number(read(W_KEY)) || W_DEFAULT);
 
+  root.addEventListener("mousedown", startDrag);
   root.addEventListener("click", (ev) => {
+    if (justDragged) {
+      justDragged = false;
+      ev.stopPropagation();
+      return;
+    }
     const t = ev.target as HTMLElement;
     const act = t.closest<HTMLElement>("[data-act]")?.dataset.act;
     if (act === "close") return toggleFiles(false);
