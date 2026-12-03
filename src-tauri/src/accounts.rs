@@ -952,6 +952,7 @@ async fn owner_of(creds: &Value) -> Option<Owner> {
         }
         Err(e) => {
             eprintln!("[coliseu] não consegui conferir a conta de um token: {e}");
+            OWNERS_RETRY.lock().insert(key, now_ms() + OWNER_RETRY_MS);
             None
         }
     }
@@ -969,6 +970,12 @@ fn wrong_account_error(p: &Profile, o: &Owner) -> Option<String> {
 /// Uso com erro, sem números, se o token guardado no perfil `id` for de outra conta.
 /// Sem resposta da API (rede, timeout), não bloqueia: devolve `None`.
 async fn wrong_account_usage(id: &str, creds: &Value) -> Option<Usage> {
+    // Sem rede ou com a API recusando, não pergunta de novo a cada consulta de uso
+    // (no máximo uma tentativa a cada 5 min por token, como no sync).
+    let key = token_key(creds)?;
+    if !OWNERS.lock().contains_key(&key) && OWNERS_RETRY.lock().get(&key).is_some_and(|at| now_ms() < *at) {
+        return None;
+    }
     let (p, o) = (load_profile(id)?, owner_of(creds).await?);
     let error = wrong_account_error(&p, &o)?;
     Some(Usage { error: Some(error), fetched_at: now_ms(), wrong_account: true, ..Default::default() })
@@ -1238,7 +1245,7 @@ mod platform_tests {
 }
 
 /// Token de uma conta não pode ir para o perfil de outra (02/12/2026: um `/login`
-/// da Unimed num terminal da R2 sobrescreveu o perfil da R2, e as duas mostravam o mesmo uso).
+/// com a conta B num terminal da conta A sobrescreveu o perfil de A, e as duas mostravam o mesmo uso).
 #[cfg(test)]
 mod owner_tests {
     use super::*;
