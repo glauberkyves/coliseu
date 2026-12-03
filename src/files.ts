@@ -138,7 +138,6 @@ export function renderFiles() {
           <span class="fx-chev">${icon(open ? "chevronDown" : "chevronRight", 12)}</span>
           <span class="dot"></span><span class="fx-gname">${esc(g.name)}</span>
           ${folders.length ? `<span class="fx-gcount">${folders.length}</span>` : ""}
-          ${folders.length ? `<button class="icon fx-gadd fx-gsync" data-act="sync" data-gid="${g.id}" title="Sincronizar arquivos do disco">${icon("refresh", 13, syncing.has(g.id) ? "spin" : "")}</button>` : ""}
           <button class="icon fx-gadd" data-act="add" data-gid="${g.id}" title="Adicionar pasta">${icon("plus", 14)}</button>
         </div>
         ${content}
@@ -148,17 +147,22 @@ export function renderFiles() {
   body.scrollTop = scroll;
 }
 
-function refreshAll() {
-  const paths = [...expanded];
-  listings.clear();
-  paths.forEach((p) => void load(p));
+/** "Atualizar" do topo: sincroniza todos os grupos, sem piscar "carregando…". */
+async function refreshAll() {
+  const bt = root.querySelector<HTMLElement>('[data-act="refresh"] svg');
+  bt?.classList.add("spin");
+  try {
+    await Promise.all(host.groups().filter((g) => foldersOf(g).length).map(syncGroup));
+  } finally {
+    bt?.classList.remove("spin");
+  }
 }
 
 /**
  * Relê do disco as pastas de um grupo (raízes e subpastas abertas). A listagem antiga
  * fica na tela até a nova chegar, para a árvore não piscar "carregando…".
  *
- * @param g grupo cujo botão de sync foi clicado
+ * @param g grupo a sincronizar (menu do botão direito do grupo, ou o "Atualizar" do topo para todos)
  */
 async function syncGroup(g: Group) {
   if (syncing.has(g.id)) return;
@@ -261,7 +265,7 @@ export function initFiles(h: FilesHost) {
   host = h;
   root = document.querySelector("#files") as HTMLElement;
   root.innerHTML = `<header class="fx-head"><span>Arquivos</span>
-      <button class="icon" data-act="refresh" title="Atualizar">${icon("refresh", 14)}</button>
+      <button class="icon" data-act="refresh" title="Atualizar do disco">${icon("refresh", 14)}</button>
       <button class="icon" data-act="close" title="Fechar (Ctrl+Shift+B)">${icon("x", 14)}</button></header>
     <div class="fx-body"></div><div class="files-resize" title="Arraste para ajustar · duplo clique para o tamanho padrão"></div>`;
   applyWidth(Number(read(W_KEY)) || W_DEFAULT);
@@ -270,16 +274,11 @@ export function initFiles(h: FilesHost) {
     const t = ev.target as HTMLElement;
     const act = t.closest<HTMLElement>("[data-act]")?.dataset.act;
     if (act === "close") return toggleFiles(false);
-    if (act === "refresh") return refreshAll();
+    if (act === "refresh") return void refreshAll();
     if (act === "remove") {
       const row = t.closest<HTMLElement>(".fx-row")!;
       const g = host.groups().find((x) => x.id === row.dataset.gid);
       if (g) void removeFolder(g, row.dataset.path!);
-      return;
-    }
-    if (act === "sync") {
-      const g = host.groups().find((x) => x.id === t.closest<HTMLElement>("[data-gid]")!.dataset.gid);
-      if (g) void syncGroup(g);
       return;
     }
     if (act === "add") {
