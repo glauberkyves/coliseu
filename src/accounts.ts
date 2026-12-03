@@ -3,13 +3,15 @@ import { api, type Account, type CodexAccount, type Group, type Usage, type Usag
 import { claudeMark, icon, openaiMark } from "./icons";
 import { esc } from "./labels";
 import { ativos, ligado, type EntradaRodape, type Recurso } from "./recursos";
-import { avisar, confirmar } from "./dialogos";
+import { avisar, confirmar, escolher } from "./dialogos";
 
 export let accounts: Account[] = [];
 export let activeId: string | null = null;
 const usage: Record<string, Usage> = {};
 
-export const shortName = (a?: Account) => (a ? a.alias || a.label.split("@")[0] : "—");
+const orgAccount = (a: Account) => !!a.orgName && /team|enterprise/i.test(a.plan ?? "");
+const defaultName = (a: Account) => (orgAccount(a) ? a.orgName! : a.label.split("@")[0]);
+export const shortName = (a?: Account) => (a ? a.alias || defaultName(a) : "—");
 const homeTilde = (p: string) => p.replace(/^\/(Users|home)\/[^/]+/, "~");
 
 type Projects = { groups: () => Group[]; assign: (accountId: string, groupIds: string[]) => Promise<void> };
@@ -321,17 +323,31 @@ function renderAddIdle() {
   if (box) box.innerHTML = `<button class="btn ghost" data-act="add">${icon("plus", 15)} Adicionar conta</button>`;
 }
 
-async function startLogin() {
+async function sameAccount(acc: Account) {
+  const quem = `<b>${esc(acc.label)}</b>${acc.orgName ? ` (${esc(acc.orgName)})` : ""}`;
+  const r = await escolher(
+    `O navegador autorizou ${quem}, que já estava no Coliseu: só o login dela foi renovado.</p><p>O claude.ai autoriza a conta em que o navegador está logado. Para adicionar outra conta, abra o link de login numa janela anônima e entre com ela.`,
+    ["Copiar link para a janela anônima", "OK"],
+  );
+  if (r === 0) void startLogin(true);
+}
+
+async function startLogin(copiar = false) {
   const box = document.querySelector<HTMLElement>("#acc-add");
   if (!box) return;
   const { flowId: id, url } = await api.accountLoginBegin();
   flowId = id;
-  api.openUrl(url);
+  if (copiar) await api.clipboardWrite(url);
+  else api.openUrl(url);
   box.innerHTML = `<div class="login-box">
     <b>Adicionar conta</b>
     <ol>
-      <li>No navegador, entre na conta do Claude que quer adicionar e clique em <b>Autorizar</b>.
-        <button class="link" data-act="reopen">Abrir de novo</button></li>
+      <li>${
+        copiar
+          ? "O link de login foi copiado. Abra uma janela anônima, cole o link, entre na outra conta do Claude e clique em <b>Autorizar</b>."
+          : "No navegador, entre na conta do Claude que quer adicionar e clique em <b>Autorizar</b>."
+      }
+        <button class="link" data-act="${copiar ? "recopy" : "reopen"}">${copiar ? "Copiar de novo" : "Abrir de novo"}</button></li>
       <li>Copie o código que a página mostrar e cole aqui:</li>
     </ol>
     <input id="login-code" class="code" placeholder="Cole o código aqui" autocomplete="off" spellcheck="false" />
@@ -360,8 +376,10 @@ async function finishLogin() {
     btn.textContent = "Concluindo…";
   }
   try {
+    const before = new Set(accounts.map((a) => a.id));
     const acc = await api.accountLoginFinish(flowId, code);
     renderAddIdle();
+    if (before.has(acc.id)) void sameAccount(acc);
     await reloadAccounts();
     usage[acc.id] = await api.accountUsage(acc.id).catch((e) => ({ error: String(e), fetchedAt: 0 }));
     renderModalBody();
@@ -432,6 +450,7 @@ export async function openAccounts() {
       return renderModalBody();
     }
     if (act === "add" || act === "reopen") return void startLogin();
+    if (act === "recopy") return void startLogin(true);
     if (act === "cancel-add") return renderAddIdle();
     if (act === "finish") return void finishLogin();
     if (act === "remove" && id) {
@@ -462,7 +481,7 @@ export async function openAccounts() {
       const input = document.createElement("input");
       input.className = "rename";
       input.value = a.alias ?? "";
-      input.placeholder = a.label.split("@")[0];
+      input.placeholder = defaultName(a);
       row.replaceWith(input);
       input.focus();
       const save = async () => {
