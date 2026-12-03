@@ -1840,3 +1840,21 @@ body.mobile .chat-cwd { display: none; }
 .nt-assoc-menu button small { flex: none; color: var(--muted); font-size: 11px; }
 .nt-assoc-menu button > svg { flex: none; color: var(--accent); }
 .nt-assoc-menu button:hover, .nt-assoc-menu button.on { background: var(--surface-2); color: var(--text); }
+
+/* ---------- Voz (docs/AO_VIVO_SPEC.md) ---------- */
+button.icon.voz.rec, button.icon.vivo.rec { color: var(--accent); animation: voz-pulsa 1.2s ease-in-out infinite; }
+@keyframes voz-pulsa { 50% { opacity: .45; } }
+.voz-lista { display: flex; flex-direction: column; }
+.voz-linha { display: flex; align-items: center; gap: 10px; justify-content: space-between; }
+.voz-linha.on b { color: var(--accent); }
+.modal label.voz-nome { flex-direction: row; align-items: center; gap: 10px; min-width: 0; flex: 1; cursor: pointer; }
+.voz-nome input[type="radio"] { width: auto; margin: 0; accent-color: var(--accent); flex: none; }
+#voz-box { display: flex; flex-direction: column; gap: 18px; }
+#voz-box > p.hint { margin: -10px 0 0; }
+#voz-box > h3 + p.hint { margin-top: -12px; }
+#voz-box .field > .btn, #voz-box .field > button { align-self: flex-start; }
+.voz-acoes { display: flex; align-items: center; gap: 6px; flex: none; }
+.voz-acoes select { padding: 2px 6px; font-size: 12px; }
+.voz-ficha { max-height: 50vh; overflow: auto; white-space: pre-wrap; font-size: 12px; text-align: left; }
+.btn.voz-perigo { color: var(--danger); border-color: var(--danger); }
+.toast.voz-prog { min-width: 240px; }

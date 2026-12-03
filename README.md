@@ -58,6 +58,7 @@ servidor na nuvem: ele lê os arquivos que o Claude Code já grava e deixa as se
 - Abra qualquer sessão do Claude como chat, com o mesmo histórico e o mesmo modo de permissão do terminal.
 - Pedidos de permissão, perguntas e planos viram cartões com botões; volte ao terminal quando quiser.
 - Ditado por voz: no PC, um botão usa o `/voice` do próprio Claude Code; no celular, o reconhecimento de voz do navegador (o texto fica no campo para você revisar).
+- Voz (recurso opcional, Linux): o Coliseu lê em voz alta as respostas do Claude de um terminal (botão 🔊). No **modo ao vivo** (Ctrl+Alt+Espaço) você fala, ele escreve e envia ao Claude e lê a resposta, com uma janelinha mostrando o que o Claude está fazendo. Tudo roda na sua máquina, sem custo (Piper para falar, Parakeet para ouvir).
 
 **Gravar etapas para o Claude** (Linux/X11)
 - **Ctrl+Shift+G** de qualquer programa abre um painel: grave uma **seleção**, uma **tela** ou a **janela em foco**.
@@ -270,13 +271,15 @@ Especificações detalhadas em [`docs/`](docs/): [modo chat](docs/CHAT_SPEC.md),
 | `~/.local/share/coliseu/tls/` | Certificado HTTPS do Tailscale (chave com permissão 600) |
 | `~/.local/share/coliseu/push/` | Chaves VAPID e celulares inscritos nas notificações |
 | `~/.local/share/coliseu/models.json` | Janela de contexto aprendida de cada modelo |
+| `~/.local/share/coliseu/voz/` | Motor de voz e vozes baixadas (só com a Voz ligada) |
 
 No macOS, `~/.config/coliseu` e `~/.local/share/coliseu` ficam juntos em
 `~/Library/Application Support/coliseu`, e as credenciais das contas vão para o Keychain.
 
 O Coliseu não envia nada para fora da sua máquina, exceto as chamadas que você mesmo faria:
 login e consulta de uso das contas da Anthropic, a API do GitHub (pelo `gh`) e as
-notificações push para o seu celular.
+notificações push para o seu celular. Com a Voz ligada, baixa o motor de voz (das releases do
+Coliseu) e as vozes (do repositório oficial do Piper); o que é falado nunca sai da máquina.
 
 ## Desenvolvimento
 
@@ -312,6 +315,7 @@ docs/             especificações e mídia do README
 
 - Linux e macOS; Windows ainda não.
 - Gravar etapas só funciona no Linux com X11.
+- A Voz só funciona no Linux (x86_64) por enquanto.
 - O modo chat funciona só com o Claude; o Codex aparece com estado e uso da conta, mas no terminal.
 - O botão de ditado no PC depende do `/voice` do Claude Code e só aparece no app do PC.
 - Trazer a janela para a frente ao clicar numa notificação usa o `xdotool` (X11); fora do X11, depende do ambiente gráfico.

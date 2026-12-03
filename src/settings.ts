@@ -6,7 +6,8 @@ import qrcode from "qrcode-generator";
 import type { RemoteStatus } from "./transport";
 import { esc } from "./labels";
 import { checkForUpdate, versionLine } from "./update";
-import { definir, ligado, recursos, type RecursoId } from "./recursos";
+import { ativo, definir, ligado, recursos, type RecursoId } from "./recursos";
+import { paginaVoz } from "./voz-ui";
 import { cliquePlugins, secaoPlugins } from "./plugins";
 import { avisar, confirmar } from "./dialogos";
 
@@ -67,6 +68,19 @@ export interface Settings {
   onboarding: { done: boolean };
   /** Recursos opcionais ligados/desligados (docs/RECURSOS_SPEC.md). Sem valor: ligado. */
   recursos: Partial<Record<RecursoId, boolean>>;
+  /** Voz (docs/AO_VIVO_SPEC.md). */
+  voz: VozSettings;
+}
+
+export interface VozSettings {
+  /** Id da voz do Piper ou "sistema" (spd-say). */
+  voz: string;
+  /** Velocidade por voz (length_scale: maior = mais lenta). */
+  velocidade: Record<string, number>;
+  /** Ler no máximo (caracteres). */
+  limite: number;
+  /** Onde a janela do modo ao vivo ficou (sem: canto inferior direito). */
+  janela?: { x: number; y: number };
 }
 
 export const DEFAULTS: Settings = {
@@ -94,6 +108,7 @@ export const DEFAULTS: Settings = {
   },
   onboarding: { done: false },
   recursos: {},
+  voz: { voz: "pt_BR-faber-medium", velocidade: { "pt_BR-faber-medium": 1.25 }, limite: 600 },
   prs: {
     // Vazios: a conta logada no `gh`, em todas as organizações.
     orgs: [],
@@ -127,6 +142,7 @@ export function loadSettings(raw: unknown) {
     notify: { ...DEFAULTS.notify, ...(r.notify ?? {}) },
     ui: { ...DEFAULTS.ui, ...(r.ui ?? {}) },
     onboarding: { ...DEFAULTS.onboarding, ...(r.onboarding ?? {}) },
+    voz: { ...DEFAULTS.voz, ...(r.voz ?? {}), velocidade: { ...DEFAULTS.voz.velocidade, ...(r.voz?.velocidade ?? {}) } },
     prs: { ...DEFAULTS.prs, ...(r.prs ?? {}), events: { ...DEFAULTS.prs.events, ...(r.prs?.events ?? {}) } },
   };
 }
@@ -164,7 +180,7 @@ const toggle = (key: string, label: string, desc: string, on: boolean) => `
     <span class="sw"></span>
   </label>`;
 
-type Tab = "look" | "notify" | "recursos" | "prs" | "browser" | "remote";
+type Tab = "look" | "notify" | "recursos" | "prs" | "browser" | "voz" | "remote";
 let lastTab: Tab = "look";
 
 export function openSettings(groups: Group[], onClose: () => void, onChange: () => void = () => {}) {
@@ -291,6 +307,7 @@ export function openSettings(groups: Group[], onClose: () => void, onChange: () 
       <h3>Navegador</h3>
       <p class="hint" style="margin:0">O Claude usa o seu Chrome (o de sempre, logado) para testar fluxos, preencher e investigar o console e a rede. O caminho principal é o <b>Chrome DevTools</b>, que funciona com qualquer conta do Claude.</p>
       <div id="nav-box"><div class="hint">verificando…</div></div>`,
+    voz: `<div id="voz-box"><div class="hint">carregando…</div></div>`,
     remote: `
       <h3>Acesso remoto</h3>
       <p class="hint" style="margin:0">Abra o Coliseu no navegador do celular pela sua rede Tailscale: mesma sidebar, mesmos terminais.</p>
@@ -304,6 +321,7 @@ export function openSettings(groups: Group[], onClose: () => void, onChange: () 
     ["notify", "Notificações", "bell"],
     ...(ligado("prs") ? ([["prs", "Pull requests", "pr"]] as [Tab, string, Parameters<typeof icon>[0]][]) : []),
     ...(api.native && ligado("navegador") ? ([["browser", "Navegador", "globe"]] as [Tab, string, Parameters<typeof icon>[0]][]) : []),
+    ...(api.native && ativo("voz") ? ([["voz", "Voz", "volume"]] as [Tab, string, Parameters<typeof icon>[0]][]) : []),
     ...(api.native ? ([["remote", "Acesso remoto", "phone"]] as [Tab, string, Parameters<typeof icon>[0]][]) : []),
   ];
   if (!nav().some(([id]) => id === lastTab)) lastTab = "look";
@@ -395,6 +413,13 @@ export function openSettings(groups: Group[], onClose: () => void, onChange: () 
       pararNavegador();
       body.innerHTML = pages()[tab];
       if (tab === "browser") void loadNavegador(m);
+      if (tab === "voz")
+        void paginaVoz(m.querySelector<HTMLElement>("#voz-box")!, () => {
+          lastTab = "recursos";
+          body.innerHTML = pages().recursos;
+          m.querySelector(".snav-tabs")!.innerHTML = navHtml();
+          onChange();
+        });
       if (tab === "look") void loadShells(m);
       if (tab === "remote") void loadRemote(m);
       if (tab === "notify") void loadPushDevices(m);

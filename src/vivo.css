@@ -1,0 +1,98 @@
+/* Janela flutuante do modo ao vivo (docs/AO_VIVO_SPEC.md §3). A janela é
+   transparente: o cartão desenha os cantos arredondados. A cor (--tom) segue a
+   fase, nas mesmas cores de status do resto do app. */
+html, body { margin: 0; height: 100%; overflow: hidden; background: transparent; }
+body { display: block; font: 13px "Inter Variable", system-ui, sans-serif; color: var(--text); user-select: none; -webkit-font-smoothing: antialiased; }
+
+.vv {
+  --tom: var(--accent);
+  --n: 0;
+  position: relative; display: flex; flex-direction: column; height: 100%; box-sizing: border-box;
+  padding: 10px 12px 12px; gap: 10px; overflow: hidden;
+  border-radius: 16px; border: 1px solid color-mix(in srgb, var(--tom) 22%, var(--border-strong));
+  background:
+    radial-gradient(120% 70% at 0% 0%, color-mix(in srgb, var(--tom) 16%, transparent), transparent 60%),
+    linear-gradient(180deg, color-mix(in srgb, var(--elevated) 94%, white 6%), var(--elevated));
+  transition: border-color .4s;
+}
+.vv.t-trabalhando { --tom: var(--s-busy); }
+.vv.t-esperando { --tom: var(--s-waiting); }
+.vv.t-falando { --tom: var(--s-done); }
+.vv.t-pausado { --tom: var(--muted); }
+.vv.t-erro { --tom: var(--danger); }
+
+/* Topo: arrasta a janela. */
+.vv-top { display: flex; align-items: center; gap: 8px; height: 24px; cursor: grab; }
+.vv-marca { display: inline-flex; align-items: center; gap: 6px; font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--text-2); }
+.vv-marca i { width: 7px; height: 7px; border-radius: 50%; background: var(--tom); box-shadow: 0 0 0 3px color-mix(in srgb, var(--tom) 22%, transparent); }
+.vv-marca i.on { animation: vv-pulsa 1.4s ease-in-out infinite; }
+.vv-chip { min-width: 0; flex: 0 1 auto; padding: 2px 8px; border-radius: 999px; font-size: 11px; color: var(--text-2); background: color-mix(in srgb, var(--text) 6%, transparent); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.vv-esp { flex: 1; }
+.vv-bt { display: inline-grid; place-items: center; width: 24px; height: 24px; padding: 0; border: 0; border-radius: 7px; background: transparent; color: var(--muted); cursor: pointer; transition: background .15s, color .15s; }
+.vv-bt:hover { background: color-mix(in srgb, var(--text) 9%, transparent); color: var(--text); }
+.vv-bt.fechar:hover { background: var(--danger-soft); color: var(--danger); }
+
+/* Estado: círculo + título + detalhe + ação. */
+.vv-estado { display: flex; align-items: center; gap: 12px; }
+.vv-orbe {
+  position: relative; flex: none; display: grid; place-items: center; width: 40px; height: 40px; border-radius: 50%;
+  color: var(--tom); background: color-mix(in srgb, var(--tom) 15%, transparent);
+  box-shadow: 0 0 0 calc(var(--n) * 9px) color-mix(in srgb, var(--tom) 14%, transparent);
+  transition: box-shadow .12s linear, color .4s, background .4s;
+}
+/* Anel girando (entendendo, trabalhando). */
+.vv-orbe.gira::before {
+  content: ""; position: absolute; inset: -3px; border-radius: 50%;
+  background: conic-gradient(from 0deg, transparent 0 55%, var(--tom));
+  -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 2px), #000 calc(100% - 2px));
+  mask: radial-gradient(farthest-side, transparent calc(100% - 2px), #000 calc(100% - 2px));
+  animation: vv-gira 1.1s linear infinite;
+}
+.vv-orbe.pulsa { animation: vv-respira 1.8s ease-in-out infinite; }
+/* Equalizador (falando). */
+.vv-eq { display: flex; align-items: center; gap: 3px; height: 16px; }
+.vv-eq b { width: 3px; height: 100%; border-radius: 2px; background: var(--tom); animation: vv-eq .9s ease-in-out infinite; transform-origin: center; }
+.vv-eq b:nth-child(2) { animation-delay: -.3s; }
+.vv-eq b:nth-child(3) { animation-delay: -.6s; }
+.vv-eq b:nth-child(4) { animation-delay: -.15s; }
+
+.vv-texto { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.vv-titulo { font-size: 15px; font-weight: 600; letter-spacing: -.01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.vv-sub { font-size: 12px; color: var(--text-2); overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; line-height: 1.3; }
+.vv-sub .num { font-variant-numeric: tabular-nums; }
+.vv-acao {
+  flex: none; display: inline-flex; align-items: center; gap: 5px; padding: 5px 10px; border-radius: 999px; cursor: pointer;
+  font: 500 12px "Inter Variable", system-ui, sans-serif; color: var(--text);
+  border: 1px solid color-mix(in srgb, var(--tom) 35%, var(--border-strong));
+  background: color-mix(in srgb, var(--tom) 10%, transparent); transition: background .15s;
+}
+.vv-acao:hover { background: color-mix(in srgb, var(--tom) 20%, transparent); }
+
+/* Meio: onda do microfone, passos do Claude ou o texto falado. */
+.vv-meio { flex: 1; min-height: 0; display: flex; flex-direction: column; justify-content: center; }
+.vv-onda { display: flex; align-items: center; justify-content: space-between; height: 100%; max-height: 46px; padding: 0 2px; }
+.vv-onda b { width: 4px; min-height: 4px; border-radius: 2px; background: color-mix(in srgb, var(--tom) 70%, transparent); transition: height .09s linear; }
+.vv-onda.parada b { background: color-mix(in srgb, var(--muted) 35%, transparent); }
+
+.vv-passos { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 5px; align-self: stretch; justify-content: flex-start; height: 100%; overflow: hidden; }
+.vv-passos li { position: relative; display: flex; align-items: center; gap: 9px; font-size: 12px; color: var(--muted); white-space: nowrap; min-width: 0; }
+.vv-passos li span { overflow: hidden; text-overflow: ellipsis; }
+.vv-passos li::before { content: ""; flex: none; width: 6px; height: 6px; margin-left: 4px; border-radius: 50%; background: color-mix(in srgb, var(--muted) 60%, transparent); }
+.vv-passos li:not(:last-child)::after { content: ""; position: absolute; left: 6.5px; top: 12px; height: 9px; width: 1px; background: var(--border-strong); }
+.vv-passos li.atual { color: var(--text); }
+.vv-passos li.atual::before { background: var(--tom); box-shadow: 0 0 0 3px color-mix(in srgb, var(--tom) 25%, transparent); animation: vv-pulsa 1.4s ease-in-out infinite; }
+
+.vv-fala { margin: 0; align-self: stretch; font-size: 12.5px; line-height: 1.45; color: var(--text-2); overflow: hidden; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; }
+
+/* Pé: a última coisa que você disse. */
+.vv-voce { display: flex; align-items: center; gap: 8px; min-height: 30px; padding: 0 10px; border-radius: 10px; background: color-mix(in srgb, var(--text) 5%, transparent); font-size: 12px; color: var(--text-2); }
+.vv-voce em { flex: none; font-style: normal; font-size: 10.5px; font-weight: 600; letter-spacing: .05em; text-transform: uppercase; color: var(--muted); }
+.vv-voce span { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.vv-voce.dica { justify-content: center; color: var(--muted); background: transparent; border: 1px dashed var(--border-strong); }
+kbd { font: 500 10.5px "Inter Variable", system-ui, sans-serif; padding: 1px 5px; border-radius: 4px; border: 1px solid var(--border-strong); color: var(--text-2); }
+
+@keyframes vv-pulsa { 50% { opacity: .45; } }
+@keyframes vv-gira { to { transform: rotate(360deg); } }
+@keyframes vv-respira { 50% { box-shadow: 0 0 0 7px color-mix(in srgb, var(--tom) 10%, transparent); } }
+@keyframes vv-eq { 0%, 100% { transform: scaleY(.3); } 50% { transform: scaleY(1); } }
+@media (prefers-reduced-motion: reduce) { *, *::before { animation: none !important; transition: none !important; } }

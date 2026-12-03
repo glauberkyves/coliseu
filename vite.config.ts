@@ -10,10 +10,11 @@ export default defineConfig(() => ({
   //
   // 1. prevent Vite from obscuring rust errors
   clearScreen: false,
-  // Duas páginas: o app e o painel de "Gravar etapas" (docs/GRAVACAO_SPEC.md).
+  // Três páginas: o app, o painel de "Gravar etapas" (docs/GRAVACAO_SPEC.md) e a
+  // janela do modo ao vivo (docs/AO_VIVO_SPEC.md).
   build: {
     rollupOptions: {
-      input: { main: "index.html", gravar: "gravar.html" },
+      input: { main: "index.html", gravar: "gravar.html", vivo: "vivo.html" },
     },
   },
   // 2. tauri expects a fixed port, fail if that port is not available

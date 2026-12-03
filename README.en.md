@@ -58,6 +58,7 @@ cloud server: it reads the files Claude Code already writes and leaves the sessi
 - Open any Claude session as a chat, with the same history and the same permission mode as the terminal.
 - Permission requests, questions and plans become cards with buttons; go back to the terminal whenever you want.
 - Voice dictation: on the computer, a button uses Claude Code's own `/voice`; on the phone, the browser's speech recognition (the text stays in the field for you to review).
+- Voice (optional feature, Linux): Coliseu reads Claude's answers from a terminal out loud (🔊 button). In **live mode** (Ctrl+Alt+Space) you speak, it types and sends to Claude and reads the answer, with a small window showing what Claude is doing. Everything runs on your machine, at no cost (Piper to speak, Parakeet to listen).
 
 **Record steps for Claude** (Linux/X11)
 - **Ctrl+Shift+G** from any program opens a panel: record a **selection**, a **screen** or the **focused window**.
@@ -272,13 +273,15 @@ Detailed specs in [`docs/`](docs/) (in Portuguese): [chat mode](docs/CHAT_SPEC.m
 | `~/.local/share/coliseu/tls/` | Tailscale HTTPS certificate (key with 600 permissions) |
 | `~/.local/share/coliseu/push/` | VAPID keys and phones subscribed to notifications |
 | `~/.local/share/coliseu/models.json` | Context window learned for each model |
+| `~/.local/share/coliseu/voz/` | Voice engine and downloaded voices (only with Voice on) |
 
 On macOS, `~/.config/coliseu` and `~/.local/share/coliseu` both live in
 `~/Library/Application Support/coliseu`, and account credentials go to the Keychain.
 
 Coliseu sends nothing outside your machine, except the calls you would make yourself:
 login and usage queries for the Anthropic accounts, the GitHub API (through `gh`) and the
-push notifications to your phone.
+push notifications to your phone. With Voice on, it downloads the voice engine (from Coliseu's
+releases) and the voices (from Piper's official repository); what is spoken never leaves the machine.
 
 ## Development
 
@@ -314,6 +317,7 @@ docs/             specs and README media
 
 - Linux and macOS; no Windows yet.
 - Recording steps only works on Linux with X11.
+- Voice only works on Linux (x86_64) for now.
 - Chat mode only works with Claude; Codex shows its state and account usage, but in the terminal.
 - The dictation button on the computer depends on Claude Code's `/voice` and only shows up in the desktop app.
 - Bringing the window to the front when clicking a notification uses `xdotool` (X11); outside X11, it depends on the desktop environment.
