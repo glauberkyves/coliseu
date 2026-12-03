@@ -5,12 +5,13 @@ import "./gravar.css";
 import "@fontsource-variable/inter";
 import { invoke } from "@tauri-apps/api/core";
 import { emit, listen } from "@tauri-apps/api/event";
-import { AppWindow, Monitor, SquareDashed, X, createElement } from "lucide";
+import { AppWindow, Eye, Monitor, SquareDashed, X, createElement } from "lucide";
 
 type Ret = { x: number; y: number; w: number; h: number };
 type Modo = "selecao" | "tela" | "janela";
 type Estado = { modo: Modo; ret: Ret | null };
-type Painel = { monitor: Ret; monitores: Ret[]; painel: boolean };
+/** `escolher`: só escolhe a área da visão do modo ao vivo (não grava). */
+type Painel = { monitor: Ret; monitores: Ret[]; painel: boolean; escolher: boolean };
 
 const MODO_KEY = "coliseu-gravar-modo";
 const MINIMO = 16;
@@ -70,7 +71,10 @@ const mesmo = (a: Ret | null, b: Ret) => !!a && a.x === b.x && a.y === b.y && a.
 function painelHtml() {
   const modo = (m: Modo, icone: string, nome: string) =>
     `<button class="modo" data-modo="${m}" type="button">${icone}<span>${nome}</span></button>`;
-  return `<div class="painel" role="dialog" aria-label="Gravar etapas">
+  const botao = info.escolher
+    ? `<button class="usar" data-a="iniciar" type="button" title="Enter">${svg(Eye, 18)}<span>Ver esta área</span></button>`
+    : `<button class="rec" data-a="iniciar" type="button" title="Começar a gravar (Enter)"><i></i></button>`;
+  return `<div class="painel" role="dialog" aria-label="${info.escolher ? "O que o Claude vai ver" : "Gravar etapas"}">
     <button class="fechar" data-a="cancelar" type="button" title="Cancelar (Esc)">${svg(X, 18)}</button>
     <div class="modos">
       ${modo("selecao", svg(SquareDashed), "Seleção")}
@@ -79,12 +83,17 @@ function painelHtml() {
     </div>
     <div class="rodape">
       <p class="dica"></p>
-      <button class="rec" data-a="iniciar" type="button" title="Começar a gravar (Enter)"><i></i></button>
+      ${botao}
     </div>
   </div>`;
 }
 
 function dica() {
+  if (info.escolher) {
+    if (est.modo === "janela") return "O Claude vê a janela em foco quando você termina de falar.";
+    if (est.modo === "tela") return est.ret ? "Tela escolhida. Clique em outra para trocar." : "Clique na tela que o Claude vai ver.";
+    return est.ret ? `Área de ${est.ret.w} × ${est.ret.h}. Arraste de novo para mudar.` : "Arraste para escolher o que o Claude vai ver.";
+  }
   if (est.modo === "janela") return "Grava a janela em foco e acompanha quando você trocar de janela.";
   if (est.modo === "tela") return est.ret ? "Tela escolhida. Clique em outra para trocar." : "Clique na tela que quer gravar.";
   return est.ret ? `Área de ${est.ret.w} × ${est.ret.h}. Arraste de novo para mudar.` : "Arraste para escolher a área, em qualquer tela.";
@@ -115,7 +124,7 @@ function render() {
   if (!info.painel) return;
   document.querySelectorAll<HTMLElement>(".modo").forEach((b) => b.classList.toggle("on", b.dataset.modo === est.modo));
   $(".dica").textContent = dica();
-  $<HTMLButtonElement>(".rec").disabled = !pronto() || iniciando;
+  $<HTMLButtonElement>("[data-a=iniciar]").disabled = !pronto() || iniciando;
 }
 
 function muda(novo: Estado) {
@@ -129,6 +138,12 @@ async function iniciar() {
   iniciando = true;
   render();
   const area = est.modo === "janela" || !est.ret ? { modo: "janela" } : { modo: "retangulo", ...est.ret, tela: est.modo === "tela" };
+  if (info.escolher) {
+    // A janela principal (vivo.ts) recebe a área; o painel fecha.
+    await emit("vivo-area", area);
+    cancelar();
+    return;
+  }
   try {
     await invoke("gravacao_iniciar", { area });
   } catch (e) {

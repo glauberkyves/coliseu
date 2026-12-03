@@ -315,7 +315,12 @@ function htmlVoz(e: EstadoVoz, catalogo: VozCatalogo[] | null, idioma: string) {
       <p class="hint">Vozes da comunidade ou treinadas por você: escolha o <code>.onnx</code> (o <code>.onnx.json</code> precisa estar ao lado).</p></div>
     <div class="field"><div class="label">Modo ao vivo</div>
       <p class="hint" style="margin:0">Você fala, o Coliseu escreve e envia ao Claude, e lê a resposta. Ligue pelo botão ao lado do 🔊 ou com <b>Ctrl+Alt+Espaço</b> de qualquer programa.
-      Reconhecimento de fala: ${e.ouvido ? "<b>baixado</b> (Parakeet, ~416 MB)." : "baixa na primeira vez (Parakeet, ~416 MB)."}</p></div>
+      Reconhecimento de fala: ${e.ouvido ? "<b>baixado</b> (Parakeet, ~416 MB)." : "baixa na primeira vez (Parakeet, ~416 MB)."}</p>
+      <label class="row toggle" style="margin-top:8px">
+        <span class="tl"><b>Ligar a visão ao começar</b><small>A cada fala, o Claude recebe um print da última área escolhida (o 👁 da janela ao vivo liga, desliga e troca a área).</small></span>
+        <input type="checkbox" data-voz-visao ${settings.voz.visaoAoIniciar ? "checked" : ""} />
+        <span class="sw"></span>
+      </label></div>
     <div class="field"><label style="width:260px"><span class="label">Ler no máximo</span>
       <select data-voz-limite>${[
         [300, "300 caracteres"],
@@ -360,6 +365,9 @@ export async function paginaVoz(box: HTMLElement, aoMudar: () => void) {
       saveSettings();
     } else if (el.dataset.vozLimite !== undefined) {
       settings.voz.limite = Number(el.value) || LIMITE_PADRAO;
+      saveSettings();
+    } else if (el.dataset.vozVisao !== undefined) {
+      settings.voz.visaoAoIniciar = el.checked;
       saveSettings();
     } else if (el.dataset.vozIdioma !== undefined) {
       idioma = el.value;

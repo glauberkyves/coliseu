@@ -58,7 +58,7 @@ servidor na nuvem: ele lê os arquivos que o Claude Code já grava e deixa as se
 - Abra qualquer sessão do Claude como chat, com o mesmo histórico e o mesmo modo de permissão do terminal.
 - Pedidos de permissão, perguntas e planos viram cartões com botões; volte ao terminal quando quiser.
 - Ditado por voz: no PC, um botão usa o `/voice` do próprio Claude Code; no celular, o reconhecimento de voz do navegador (o texto fica no campo para você revisar).
-- Voz (recurso opcional, Linux): o Coliseu lê em voz alta as respostas do Claude de um terminal (botão 🔊). No **modo ao vivo** (Ctrl+Alt+Espaço) você fala, ele escreve e envia ao Claude e lê a resposta, com uma janelinha mostrando o que o Claude está fazendo. Tudo roda na sua máquina, sem custo (Piper para falar, Parakeet para ouvir).
+- Voz (recurso opcional, Linux): o Coliseu lê em voz alta as respostas do Claude de um terminal (botão 🔊). No **modo ao vivo** (Ctrl+Alt+Espaço) você fala, ele escreve e envia ao Claude e lê a resposta, com uma janelinha mostrando o que o Claude está fazendo; com a **visão** ligada, cada fala leva também um print da área que você escolher. Tudo roda na sua máquina, sem custo (Piper para falar, Parakeet para ouvir).
 
 **Gravar etapas para o Claude** (Linux/X11)
 - **Ctrl+Shift+G** de qualquer programa abre um painel: grave uma **seleção**, uma **tela** ou a **janela em foco**.

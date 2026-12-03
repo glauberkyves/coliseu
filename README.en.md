@@ -58,7 +58,7 @@ cloud server: it reads the files Claude Code already writes and leaves the sessi
 - Open any Claude session as a chat, with the same history and the same permission mode as the terminal.
 - Permission requests, questions and plans become cards with buttons; go back to the terminal whenever you want.
 - Voice dictation: on the computer, a button uses Claude Code's own `/voice`; on the phone, the browser's speech recognition (the text stays in the field for you to review).
-- Voice (optional feature, Linux): Coliseu reads Claude's answers from a terminal out loud (🔊 button). In **live mode** (Ctrl+Alt+Space) you speak, it types and sends to Claude and reads the answer, with a small window showing what Claude is doing. Everything runs on your machine, at no cost (Piper to speak, Parakeet to listen).
+- Voice (optional feature, Linux): Coliseu reads Claude's answers from a terminal out loud (🔊 button). In **live mode** (Ctrl+Alt+Space) you speak, it types and sends to Claude and reads the answer, with a small window showing what Claude is doing; with **vision** on, each utterance also sends a screenshot of the area you picked. Everything runs on your machine, at no cost (Piper to speak, Parakeet to listen).
 
 **Record steps for Claude** (Linux/X11)
 - **Ctrl+Shift+G** from any program opens a panel: record a **selection**, a **screen** or the **focused window**.

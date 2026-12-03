@@ -123,6 +123,8 @@ pub struct Painel {
     pub monitores: Vec<Monitor>,
     /// O painel de botões fica neste monitor (o do mouse).
     pub painel: bool,
+    /// Só escolher a área (visão do modo ao vivo), sem gravar.
+    pub escolher: bool,
 }
 
 /// Telas congeladas enquanto o painel está aberto.
@@ -130,6 +132,7 @@ struct Preparo {
     tela: image::RgbImage,
     monitores: Vec<Monitor>,
     painel: usize,
+    escolher: bool,
 }
 
 static PREPARO: Mutex<Option<Preparo>> = Mutex::new(None);
@@ -154,12 +157,17 @@ struct Sessao {
 
 static SESSAO: Mutex<Option<Sessao>> = Mutex::new(None);
 
-fn raiz() -> PathBuf {
-    dirs::cache_dir().unwrap_or_else(|| crate::config::home().join(".cache")).join(crate::config::instance_name()).join("gravacoes")
+fn cache() -> PathBuf {
+    dirs::cache_dir().unwrap_or_else(|| crate::config::home().join(".cache")).join(crate::config::instance_name())
 }
 
-/// Apaga gravações antigas (ao abrir o app).
+fn raiz() -> PathBuf {
+    cache().join("gravacoes")
+}
+
+/// Apaga gravações antigas e prints da visão que sobraram (ao abrir o app).
 pub fn limpar() {
+    let _ = std::fs::remove_dir_all(raiz_visao());
     let Ok(rd) = std::fs::read_dir(raiz()) else { return };
     let limite = std::time::SystemTime::now() - Duration::from_secs(GUARDAR_DIAS * 86_400);
     for e in rd.flatten() {
@@ -183,10 +191,11 @@ pub fn estado() -> Estado {
     }
 }
 
-/// Congela as telas e abre o painel (uma janela por monitor).
+/// Congela as telas e abre o painel (uma janela por monitor). `escolher`: só
+/// escolhe a área para a visão do modo ao vivo (o painel emite "vivo-area").
 #[cfg(target_os = "linux")]
-pub fn preparar(app: &AppHandle) -> Result<(), String> {
-    if SESSAO.lock().as_ref().is_some_and(|s| !s.thread.is_finished()) {
+pub fn preparar(app: &AppHandle, escolher: bool) -> Result<(), String> {
+    if !escolher && SESSAO.lock().as_ref().is_some_and(|s| !s.thread.is_finished()) {
         return Err("já está gravando".into());
     }
     if PREPARO.lock().is_some() {
@@ -215,7 +224,7 @@ pub fn preparar(app: &AppHandle) -> Result<(), String> {
         monitores.push(Monitor { x: 0, y: 0, w: tela.width() as i32, h: tela.height() as i32 });
     }
     let painel = monitores.iter().position(|m| mx >= m.x && mx < m.x + m.w && my >= m.y && my < m.y + m.h).unwrap_or(0);
-    *PREPARO.lock() = Some(Preparo { tela, monitores: monitores.clone(), painel });
+    *PREPARO.lock() = Some(Preparo { tela, monitores: monitores.clone(), painel, escolher });
     for (i, m) in monitores.iter().enumerate() {
         let url = tauri::WebviewUrl::App(format!("gravar.html?m={i}").into());
         let janela = tauri::WebviewWindowBuilder::new(app, format!("gravar-{i}"), url)
@@ -242,12 +251,14 @@ pub fn preparar(app: &AppHandle) -> Result<(), String> {
             }
         }
     }
-    emitir(app, Estado { preparando: true, ..Default::default() });
+    if !escolher {
+        emitir(app, Estado { preparando: true, ..Default::default() });
+    }
     Ok(())
 }
 
 #[cfg(not(target_os = "linux"))]
-pub fn preparar(_app: &AppHandle) -> Result<(), String> {
+pub fn preparar(_app: &AppHandle, _escolher: bool) -> Result<(), String> {
     Err("a gravação de etapas ainda só funciona no Linux (X11)".into())
 }
 
@@ -262,7 +273,8 @@ fn fechar_paineis(app: &AppHandle) {
 /// Fecha o painel sem gravar.
 pub fn cancelar(app: &AppHandle) {
     fechar_paineis(app);
-    if PREPARO.lock().take().is_some() {
+    // Escolha da visão: a gravação (que pode estar rodando) não muda.
+    if PREPARO.lock().take().is_some_and(|p| !p.escolher) {
         emitir(app, Estado::default());
     }
 }
@@ -282,7 +294,7 @@ pub fn painel(monitor: usize) -> Result<Painel, String> {
     let p = PREPARO.lock();
     let p = p.as_ref().ok_or("o painel já foi fechado")?;
     let m = *p.monitores.get(monitor).ok_or("monitor inexistente")?;
-    Ok(Painel { monitor: m, monitores: p.monitores.clone(), painel: monitor == p.painel })
+    Ok(Painel { monitor: m, monitores: p.monitores.clone(), painel: monitor == p.painel, escolher: p.escolher })
 }
 
 /// Print congelado de um monitor, em PNG.
@@ -544,6 +556,90 @@ fn capturar(tela: &x11::X11, area: Area, meu_pid: u32, gatilho: &'static str, pa
     true
 }
 
+// ---------- Visão do modo ao vivo (docs/AO_VIVO_SPEC.md, passo 3) ----------
+// Um print da área escolhida a cada fala; o caminho vai no texto enviado e o
+// Claude abre se precisar. Pasta temporária, apagada ao encerrar o modo.
+
+fn raiz_visao() -> PathBuf {
+    cache().join("vivo")
+}
+
+struct Visao {
+    pasta: PathBuf,
+    n: usize,
+    /// Miniatura do último print enviado (não manda outro igual).
+    ultima: Option<image::GrayImage>,
+}
+
+static VISAO: Mutex<Option<Visao>> = Mutex::new(None);
+
+#[derive(Serialize, Debug, PartialEq)]
+pub struct PrintVivo {
+    /// Caminho do print novo (com ~), ou None.
+    pub caminho: Option<String>,
+    /// Sem print novo: "igual" (a tela não mudou), "sensivel" (senha/token) ou
+    /// "coliseu" (modo Janela com o Coliseu em foco).
+    pub motivo: Option<&'static str>,
+}
+
+/// Tira o print da área para a fala que vai ser enviada.
+#[cfg(target_os = "linux")]
+pub fn print_vivo(area: Area) -> Result<PrintVivo, String> {
+    let tela = x11::X11::conectar()?;
+    let j = tela.janela();
+    let pulado = |motivo| Ok(PrintVivo { caminho: None, motivo: Some(motivo) });
+    if let Some(j) = &j {
+        if sensivel(&j.app, &j.titulo) {
+            return pulado("sensivel");
+        }
+        if matches!(area, Area::Janela) && (j.pid == std::process::id() || j.app.to_lowercase().contains("coliseu")) {
+            return pulado("coliseu");
+        }
+    }
+    let img = match area {
+        Area::Janela => tela.print(j.ok_or("nenhuma janela em foco")?.id)?,
+        Area::Retangulo { x, y, w, h, .. } => tela.ret(x, y, w, h)?,
+    };
+    guardar_vivo(img)
+}
+
+#[cfg(not(target_os = "linux"))]
+pub fn print_vivo(_area: Area) -> Result<PrintVivo, String> {
+    Err("a visão ainda só funciona no Linux (X11)".into())
+}
+
+/// Reduz, compara com o último e guarda na pasta da sessão.
+fn guardar_vivo(mut img: image::RgbImage) -> Result<PrintVivo, String> {
+    if img.width() > LARGURA {
+        let h = img.height() * LARGURA / img.width();
+        img = image::imageops::resize(&img, LARGURA, h, image::imageops::FilterType::Triangle);
+    }
+    let m = mini(&img);
+    let mut slot = VISAO.lock();
+    let v = slot.get_or_insert_with(|| Visao {
+        pasta: raiz_visao().join(chrono::Local::now().format("%Y-%m-%d-%H%M%S").to_string()),
+        n: 0,
+        ultima: None,
+    });
+    if v.ultima.as_ref().is_some_and(|u| !mudou(u, &m)) {
+        return Ok(PrintVivo { caminho: None, motivo: Some("igual") });
+    }
+    std::fs::create_dir_all(&v.pasta).map_err(|e| e.to_string())?;
+    v.n += 1;
+    let arquivo = v.pasta.join(format!("{:02}.png", v.n));
+    img.save(&arquivo).map_err(|e| e.to_string())?;
+    v.ultima = Some(m);
+    let home = crate::config::home().to_string_lossy().into_owned();
+    Ok(PrintVivo { caminho: Some(arquivo.to_string_lossy().replacen(&home, "~", 1)), motivo: None })
+}
+
+/// Fim do modo ao vivo: apaga os prints.
+pub fn limpar_vivo() {
+    if let Some(v) = VISAO.lock().take() {
+        let _ = std::fs::remove_dir_all(v.pasta);
+    }
+}
+
 #[cfg(test)]
 mod testes {
     use super::*;
@@ -612,6 +708,27 @@ mod testes {
         assert!(sensivel("Google-chrome", "Alterar senha · Banco"));
         assert!(sensivel("KeePassXC", "Banco de dados"));
         assert!(!sensivel("Google-chrome", "Pedido #889 · acme"));
+    }
+
+    #[test]
+    fn visao_nao_repete_print_igual_e_limpa() {
+        let tmp = std::env::temp_dir().join(format!("coliseu-visao-{}", std::process::id()));
+        *VISAO.lock() = Some(Visao { pasta: tmp.clone(), n: 0, ultima: None });
+        let a = pagina();
+        let p1 = guardar_vivo(a.clone()).unwrap();
+        assert!(p1.caminho.as_deref().is_some_and(|c| c.ends_with("01.png")));
+        // Só o cursor piscou: não manda outro.
+        let mut b = a.clone();
+        pinta(&mut b, 380, 120, 2, 24);
+        assert_eq!(guardar_vivo(b).unwrap(), PrintVivo { caminho: None, motivo: Some("igual") });
+        // Mudou de verdade: print novo.
+        let mut c = a.clone();
+        pinta(&mut c, 48, 400, 600, 200);
+        assert!(guardar_vivo(c).unwrap().caminho.is_some_and(|c| c.ends_with("02.png")));
+        assert!(tmp.join("02.png").exists());
+        limpar_vivo();
+        assert!(!tmp.exists());
+        assert!(VISAO.lock().is_none());
     }
 
     #[test]

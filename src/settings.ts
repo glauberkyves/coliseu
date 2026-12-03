@@ -81,7 +81,14 @@ export interface VozSettings {
   limite: number;
   /** Onde a janela do modo ao vivo ficou (sem: canto inferior direito). */
   janela?: { x: number; y: number };
+  /** Última área escolhida para a visão do modo ao vivo. */
+  visao?: AreaVisao | null;
+  /** Ligar a visão (com a última área) ao começar o modo ao vivo. */
+  visaoAoIniciar?: boolean;
 }
+
+/** Área da visão (igual ao `gravacao::Area` do backend). */
+export type AreaVisao = { modo: "janela" } | { modo: "retangulo"; x: number; y: number; w: number; h: number; tela: boolean };
 
 export const DEFAULTS: Settings = {
   notify: {

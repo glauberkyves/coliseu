@@ -95,3 +95,10 @@ body.modo-tela { cursor: pointer; }
 .rec:hover:not(:disabled) i { transform: scale(1.06); }
 .rec:disabled { opacity: 0.35; cursor: not-allowed; }
 .painel button:focus-visible { outline: 2px solid #a855f7; outline-offset: 2px; }
+/* Escolha da visão do modo ao vivo (sem gravar). */
+.usar {
+  display: inline-flex; align-items: center; gap: 8px; padding: 10px 16px; border-radius: 999px;
+  border: 1px solid rgba(168, 85, 247, .55); background: rgba(139, 92, 246, .22); color: #fff; font-weight: 600; white-space: nowrap;
+}
+.usar:hover:not(:disabled) { background: rgba(139, 92, 246, .34); }
+.usar:disabled { opacity: 0.35; cursor: not-allowed; }

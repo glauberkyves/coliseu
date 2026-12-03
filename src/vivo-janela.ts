@@ -7,7 +7,7 @@ import "./vivo.css";
 import "@fontsource-variable/inter";
 import { emit, listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { AudioLines, Hand, Mic, MicOff, Pause, Play, SkipForward, Square, SquareTerminal, TriangleAlert, Sparkles, X, createElement } from "lucide";
+import { AudioLines, Eye, EyeOff, Hand, Mic, MicOff, Pause, Play, SkipForward, Square, SquareTerminal, TriangleAlert, Sparkles, X, createElement } from "lucide";
 import type { UiVivo } from "./vivo-tipos";
 
 const svg = (i: Parameters<typeof createElement>[0], s = 14) => {
@@ -96,6 +96,17 @@ function meio(u: UiVivo, ouvindo: boolean): string {
 
 const altura = (v: number) => Math.round(4 + Math.pow(Math.min(1, v), 0.7) * 40);
 
+/** Visão: o que o Claude vê a cada fala. */
+function linhaVisao(u: UiVivo) {
+  if (!u.visao)
+    return `<div class="vv-visao"><span class="vv-visao-ic">${svg(EyeOff, 13)}</span><span class="vv-visao-txt">Visão desligada</span>
+      <button class="vv-link" data-acao="visao" title="A cada fala, o Claude recebe um print da área que você escolher">Ligar</button></div>`;
+  return `<div class="vv-visao on"><span class="vv-visao-ic">${svg(Eye, 13)}</span>
+    <span class="vv-visao-txt" title="${esc(u.print ?? "")}">${esc(u.visao)}${u.print ? ` · <i>${esc(u.print)}</i>` : ""}</span>
+    <button class="vv-link" data-acao="visao-trocar">Trocar</button>
+    <button class="vv-bt mini" data-acao="visao" title="Desligar a visão">${svg(X, 12)}</button></div>`;
+}
+
 function desenhar() {
   if (!ui) {
     document.body.innerHTML = `<div class="vv"><div class="vv-top" data-tauri-drag-region><span class="vv-marca">${svg(AudioLines, 13)} Ao vivo</span></div></div>`;
@@ -123,6 +134,7 @@ function desenhar() {
         ? `<div class="vv-voce"><em>Você</em><span>${esc(ui.voce)}</span></div>`
         : `<div class="vv-voce dica">Fale e pare ~1 s para enviar</div>`
     }
+    ${linhaVisao(ui)}
   </div>`;
 }
 
