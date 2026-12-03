@@ -890,6 +890,16 @@ async fn navegador_mcp_add() -> Res<()> {
     tauri::async_runtime::spawn_blocking(navegador::mcp_add).await.map_err(err)?
 }
 
+/// Plano B entre a extensão e o DevTools (`~/.claude/rules/coliseu-navegador.md`).
+#[tauri::command]
+fn navegador_regra(on: bool) -> Res<()> {
+    if on {
+        navegador::regra_instalar()
+    } else {
+        navegador::regra_remover()
+    }
+}
+
 #[tauri::command]
 async fn setup_projects() -> Vec<String> {
     tauri::async_runtime::spawn_blocking(onboard::projects).await.unwrap_or_default()
@@ -1180,6 +1190,7 @@ pub fn run() {
             }
             chat::init(app.handle());
             std::thread::spawn(gravacao::limpar);
+            std::thread::spawn(navegador::regra_atualizar);
             // Ctrl+Shift+G de qualquer programa: grava/para as etapas (a interface decide o terminal).
             {
                 use tauri_plugin_global_shortcut::ShortcutState;
@@ -1322,6 +1333,7 @@ pub fn run() {
             navegador_check,
             navegador_abrir_depuracao,
             navegador_mcp_add,
+            navegador_regra,
             gravacao_preparar,
             gravacao_painel,
             gravacao_fundo,

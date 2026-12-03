@@ -57,6 +57,8 @@ pub struct Check {
     pub conector: bool,
     /// Comando para ligar o MCP (para copiar).
     pub comando: String,
+    /// A regra do Coliseu para o Claude (`~/.claude/rules/coliseu-navegador.md`) está instalada.
+    pub regra: bool,
 }
 
 fn chrome() -> Option<(&'static str, &'static str, String)> {
@@ -122,6 +124,7 @@ pub fn check() -> Check {
     c.node = crate::onboard::tem("npx");
     c.extensao = extensao(pasta);
     c.conector = dados(pasta).join("NativeMessagingHosts/com.anthropic.claude_code_browser_extension.json").is_file();
+    c.regra = regra_caminho().is_file();
     c
 }
 
@@ -157,8 +160,59 @@ fn abrir_no_chrome(bin: &str, url: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// Liga o Chrome DevTools MCP no Claude Code (vale para todas as contas).
+// ---------- a regra: plano B entre a extensão e o DevTools ----------
+// O Claude Code prefere a extensão Claude in Chrome quando ela está ligada; se ela
+// não conecta (logada em outra conta), ele desistia sem tentar o DevTools. A
+// regra fica num arquivo só do Coliseu nas regras do usuário: vale para todos os
+// projetos e todas as contas (o `~/.claude` é o mesmo) e sai apagando o arquivo.
+
+const REGRA: &str = "\
+<!-- Instalado pelo Coliseu (Configurações → Navegador). Para tirar, apague este arquivo ou use \"Remover\" lá. -->
+# Navegador
+
+Há dois caminhos para controlar o Chrome do usuário:
+
+- **Chrome DevTools MCP** (`mcp__chrome-devtools__*`): conecta no Chrome já aberto, com os logins do usuário, pela depuração remota.
+- **Extensão Claude in Chrome** (`mcp__claude-in-chrome__*`): só conecta quando está logada na mesma conta e organização deste Claude Code.
+
+Regras:
+
+- Se uma ferramenta de um caminho falhar por conexão (por exemplo \"Browser extension is not connected\", \"No browsers are connected\", \"Receiving end does not exist\", ou o DevTools sem achar o Chrome), faça a mesma tarefa pelo outro caminho antes de desistir ou de pedir ajuda. Não é preciso perguntar antes de trocar.
+- Só diga que não consegue usar o navegador depois de tentar os dois. Aí diga o que falta: abrir o Chrome, ligar \"Allow remote debugging\" em chrome://inspect/#remote-debugging, ou entrar na extensão com a mesma conta (`/status` mostra a conta e a organização).
+- No DevTools, para vários passos seguidos na mesma página (preencher e enviar um formulário, ler uma tabela), prefira um `evaluate_script` com tudo a uma chamada por clique.
+";
+
+fn regra_caminho() -> PathBuf {
+    home().join(".claude").join("rules").join("coliseu-navegador.md")
+}
+
+/// Instala (ou atualiza) a regra.
+pub fn regra_instalar() -> Result<(), String> {
+    let p = regra_caminho();
+    fs::create_dir_all(p.parent().unwrap()).map_err(|e| e.to_string())?;
+    if fs::read_to_string(&p).is_ok_and(|s| s == REGRA) {
+        return Ok(());
+    }
+    fs::write(&p, REGRA).map_err(|e| format!("não deu para gravar {}: {e}", p.display()))
+}
+
+pub fn regra_remover() -> Result<(), String> {
+    match fs::remove_file(regra_caminho()) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.to_string()),
+        _ => Ok(()),
+    }
+}
+
+/// Ao abrir o app: se a regra está instalada, deixa no texto desta versão.
+pub fn regra_atualizar() {
+    if regra_caminho().is_file() {
+        let _ = regra_instalar();
+    }
+}
+
+/// Liga o Chrome DevTools MCP no Claude Code (vale para todas as contas), com a regra.
 pub fn mcp_add() -> Result<(), String> {
+    regra_instalar()?;
     if mcp().0 {
         return Ok(());
     }

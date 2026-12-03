@@ -462,6 +462,13 @@ export function openSettings(groups: Group[], onClose: () => void, onChange: () 
     if (act === "nav-depuracao") void api.navegadorAbrirDepuracao().catch((err) => navErro(m, String(err)));
     if (act === "nav-copiar") void api.clipboardWrite(t.closest<HTMLElement>("[data-cmd]")!.dataset.cmd!);
     if (act === "nav-baixar") api.openUrl("https://www.google.com/chrome/");
+    if (act === "nav-regra") {
+      const on = t.closest<HTMLElement>("[data-act]")!.dataset.on === "1";
+      void api
+        .navegadorRegra(on)
+        .then(() => loadNavegador(m))
+        .catch((err) => navErro(m, String(err)));
+    }
     if (act === "nav-mcp") {
       const b = t.closest<HTMLButtonElement>("[data-act]")!;
       b.disabled = true;
@@ -617,6 +624,12 @@ async function loadNavegador(m: HTMLElement) {
       <p class="hint" style="margin:0">${c.extensao ? (c.conector ? "Instalada e ligada ao Claude Code." : "Instalada. Rode <code>/chrome</code> num <code>claude</code> para ligar.") : "Não instalada. O DevTools já faz o mesmo."}
         Ela só conecta quando está logada na <b>mesma conta</b> do <code>claude</code> do terminal.</p>
       <p class="hint navc-hint" style="margin:0">Quando o Claude está mexendo no navegador, o terminal mostra <span class="nav-on via-devtools">${icon("globe", 12)}</span> (DevTools) ou <span class="nav-on via-extensao">${icon("globe", 12)}</span> (extensão).</p>
+    </div>
+    <div class="field">
+      <div class="label">Se um caminho falhar, tentar o outro ${c.regra ? `<span class="rs on">${icon("check", 13)} Ativo</span>` : ""}</div>
+      <p class="hint" style="margin:0 0 8px">Uma regra para o Claude: se a extensão não conectar (logada em outra conta, por exemplo), ele faz a mesma tarefa pelo DevTools em vez de desistir, e vice-versa.
+        Fica em <code>~/.claude/rules/coliseu-navegador.md</code> e vale para todas as contas e projetos.</p>
+      <button class="btn ${c.regra ? "" : "primary"}" data-act="nav-regra" data-on="${c.regra ? "0" : "1"}" style="align-self:flex-start">${c.regra ? "Remover a regra" : "Ativar"}</button>
     </div>`;
   // Enquanto falta algo que se resolve fora do app (Chrome, depuração), confere sozinho.
   pararNavegador();

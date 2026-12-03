@@ -114,6 +114,8 @@ export interface NavegadorCheck {
   extensao: boolean;
   conector: boolean;
   comando: string;
+  /** Regra do plano B instalada (~/.claude/rules/coliseu-navegador.md). */
+  regra: boolean;
 }
 
 export interface ContextUse {
@@ -342,6 +344,7 @@ export interface Transport {
   fsReveal(path: string): Promise<void>;
   /** Navegador: Chrome DevTools MCP e extensão (docs/NAVEGADOR_SPEC.md). */
   navegadorCheck(): Promise<NavegadorCheck>;
+  navegadorRegra(on: boolean): Promise<void>;
   navegadorAbrirDepuracao(): Promise<void>;
   navegadorMcpAdd(): Promise<void>;
   /** Gravar etapas da tela (docs/GRAVACAO_SPEC.md). */
@@ -499,6 +502,7 @@ export const tauriTransport: Transport = {
   fsOpen: (path) => invoke("fs_open", { path }),
   fsReveal: (path) => invoke("fs_reveal", { path }),
   navegadorCheck: () => invoke("navegador_check"),
+  navegadorRegra: (on) => invoke("navegador_regra", { on }),
   navegadorAbrirDepuracao: () => invoke("navegador_abrir_depuracao"),
   navegadorMcpAdd: () => invoke("navegador_mcp_add"),
   gravacaoPreparar: () => invoke("gravacao_preparar"),
@@ -726,6 +730,7 @@ function createWsTransport(): Transport {
     fsOpen: () => Promise.reject("disponível só no desktop"),
     fsReveal: () => Promise.reject("disponível só no desktop"),
     navegadorCheck: () => Promise.reject("disponível só no desktop"),
+    navegadorRegra: () => Promise.reject("disponível só no desktop"),
     navegadorAbrirDepuracao: () => Promise.reject("disponível só no desktop"),
     navegadorMcpAdd: () => Promise.reject("disponível só no desktop"),
     gravacaoPreparar: () => Promise.reject("disponível só no desktop"),
