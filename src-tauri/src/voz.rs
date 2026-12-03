@@ -30,7 +30,7 @@ use tauri::{AppHandle, Emitter};
 /// Pacote do motor publicado nas releases do Coliseu (compilado no CI a partir
 /// do código oficial do Piper; ver `.github/workflows/voz-motor.yml`).
 const MOTOR_URL: &str = "https://github.com/kaleben/coliseu/releases/download/voz-motor-2/coliseu-voz-motor-linux-x86_64.tar.gz";
-const MOTOR_SHA256: &str = "";
+const MOTOR_SHA256: &str = "95807f26be60d9e1415cb49154166f18b8884ea804c3cb9fd7a211816bc5b2f1";
 /// Versão do pacote que este Coliseu espera (arquivo `VERSAO` do pacote; o 1 não
 /// tinha). Mais velho: baixa de novo. A 2 trouxe o reconhecimento de fala.
 pub const MOTOR_VERSAO: u32 = 2;
