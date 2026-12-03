@@ -171,6 +171,23 @@ original pode ser apagado).
 3. **Visão.** Escolher a área (painel da gravação), print a cada fala, caminho
    no texto enviado, não repetir print igual ao anterior. A última área fica
    salva; "Ligar a visão ao começar" (Configurações → Voz) já começa com ela.
+4. **Mac.** O mesmo modo ao vivo no macOS (Apple Silicon e Intel), sem nada
+   para o usuário instalar:
+
+   | Peça | Linux (hoje) | Mac |
+   |---|---|---|
+   | Voz | Piper (motor do CI) | **Piper** também: o CI compila o motor para macOS (arm64 e x86_64) na mesma tag `voz-motor-N`; mesma voz e pronúncia. Reserva: `say` (vem no Mac) |
+   | Tocar | `paplay` / `pw-play` / `aplay` | `afplay` (vem no Mac) |
+   | Microfone | `parec` / `pw-record` / `arecord` | Nativo, pelo crate `cpal` (CoreAudio), só no build do Mac; 16 kHz mono como hoje. Permissão de microfone do macOS (`NSMicrophoneUsageDescription` no bundle) |
+   | Transcrição | `parakeet-cli` (CPU) | `parakeet-cli` com **Metal**, no motor do Mac |
+   | Visão | X11 (`gravacao/x11.rs`) | `screencapture -x -R x,y,w,h` (vem no Mac); permissão de Gravação de Tela. Painel com Tela e Seleção primeiro; Janela depois (precisa do id da janela em foco) |
+   | Janela flutuante | transparente | transparente exige `macos-private-api` no Tauri; sem ele, fundo sólido |
+   | Atalho | Ctrl+Alt+Espaço | Ctrl+Option+Espaço (o Cmd+Espaço é do Spotlight) |
+
+   **Mexer no computador** já existe no Mac pelo próprio Claude Code (o MCP
+   embutido `computer-use`, ligado em `/mcp`; Pro, Max e Ultra): o modo ao vivo
+   só conversa, e os pedidos de permissão dele aparecem como "Aguardando você".
+   Testes: CI do macOS (build e unitários) e teste manual num Mac (não há Xvfb).
 
 Cada passo é testado no Xvfb e aprovado antes do próximo.
 
@@ -198,8 +215,13 @@ Cada passo é testado no Xvfb e aprovado antes do próximo.
 
 ## 10. Depois (fora desta entrega)
 
-- Mac: `say` como voz, parakeet-cli com Metal, microfone por `ffmpeg -f avfoundation`
-  ou nativo; captura de tela do Mac (falta também na gravação).
+- Mexer no computador no Linux (clicar e digitar onde precisar): o Claude Code
+  só tem isso no Mac. Candidato: o MCP `agent-sh/computer-use-linux` (MIT, Rust,
+  X11 e Wayland), testado no Xvfb em 03/12/2026: clica pelos botões da árvore de
+  acessibilidade (AT-SPI) em ~0,25 s, digita pelo XTEST e **recusa agir quando não
+  confirma a janela-alvo**. No GNOME X11 precisa do `wmctrl` ou da extensão do
+  GNOME Shell dele. Pontos a ver: teclado ABNT2 (avisa que acentos/símbolos podem
+  sair trocados) e o indicador na tela (só no GNOME). Precisa de spec própria.
 - Wayland: microfone igual; print pelo portal (como a gravação fará).
 - Responder permissões por voz ("pode", "não").
 - Falar por cima: interromper o Claude ou enfileirar a próxima mensagem.
