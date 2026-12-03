@@ -96,3 +96,14 @@ kbd { font: 500 10.5px "Inter Variable", system-ui, sans-serif; padding: 1px 5px
 @keyframes vv-respira { 50% { box-shadow: 0 0 0 7px color-mix(in srgb, var(--tom) 10%, transparent); } }
 @keyframes vv-eq { 0%, 100% { transform: scaleY(.3); } 50% { transform: scaleY(1); } }
 @media (prefers-reduced-motion: reduce) { *, *::before { animation: none !important; transition: none !important; } }
+
+/* Visão: o que o Claude vê a cada fala. */
+.vv-visao { display: flex; align-items: center; gap: 6px; height: 20px; margin-top: -4px; font-size: 11.5px; color: var(--muted); }
+.vv-visao-ic { display: inline-flex; flex: none; }
+.vv-visao.on .vv-visao-ic { color: var(--accent); }
+.vv-visao.on .vv-visao-txt { color: var(--text-2); }
+.vv-visao-txt { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.vv-visao-txt i { font-style: normal; color: var(--muted); }
+.vv-link { flex: none; border: 0; padding: 2px 6px; border-radius: 6px; background: transparent; color: var(--accent); font: 500 11.5px "Inter Variable", system-ui, sans-serif; cursor: pointer; }
+.vv-link:hover { background: color-mix(in srgb, var(--accent) 14%, transparent); }
+.vv-bt.mini { width: 20px; height: 20px; border-radius: 6px; }

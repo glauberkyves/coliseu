@@ -9,7 +9,7 @@ import { confirmar, avisar } from "./dialogos";
 import { avisoEspera, limparParaFala, LIMITE_PADRAO } from "./fala";
 import { WAITING_LABEL } from "./labels";
 import type { Host } from "./recursos";
-import { saveSettings, settings } from "./settings";
+import { saveSettings, settings, type AreaVisao } from "./settings";
 import { api, type TermStatus } from "./transport";
 import type { FaseVivo, UiVivo } from "./vivo-tipos";
 import { baixarComProgresso, estadoVoz, falar, pararFala } from "./voz-ui";
@@ -29,6 +29,23 @@ interface Sessao {
   falando: string | null;
   espera: string | null;
   erro: string | null;
+  /** Visão ligada: a área que vira print a cada fala. */
+  visao: AreaVisao | null;
+  print: string | null;
+}
+
+/** Resposta do `vivo_print` (gravacao.rs). */
+type PrintVivo = { caminho: string | null; motivo: "igual" | "sensivel" | "coliseu" | null };
+
+const MOTIVO: Record<string, string> = {
+  igual: "tela igual à anterior: sem print novo",
+  sensivel: "janela com senha ou token: sem print",
+  coliseu: "o Coliseu estava em foco: sem print",
+};
+
+export function descreverArea(a: AreaVisao) {
+  if (a.modo === "janela") return "Janela em foco";
+  return `${a.tela ? "Tela" : "Área"} ${a.w} × ${a.h}`;
 }
 
 let s: Sessao | null = null;
@@ -62,6 +79,8 @@ function ui(): UiVivo | null {
     falando: s.falando,
     espera: s.espera,
     erro: s.erro,
+    visao: s.visao ? descreverArea(s.visao) : null,
+    print: s.print,
   };
 }
 
@@ -143,6 +162,8 @@ async function iniciar() {
     falando: null,
     espera: null,
     erro: null,
+    visao: settings.voz.visaoAoIniciar && settings.voz.visao ? settings.voz.visao : null,
+    print: null,
   };
   const j = settings.voz.janela;
   await invoke("vivo_janela", { abrir: true, x: j?.x ?? null, y: j?.y ?? null }).catch(() => {});
@@ -201,14 +222,30 @@ async function baixarOQueFalta(): Promise<boolean> {
 
 // ---------- A conversa ----------
 
-function enviar(texto: string) {
+/** Visão ligada: tira o print e devolve o que acrescentar ao texto. */
+async function comPrint(texto: string): Promise<string> {
+  if (!s?.visao) return texto;
+  try {
+    const p = await invoke<PrintVivo>("vivo_print", { area: s.visao });
+    if (!s) return texto;
+    s.print = p.caminho ? "print enviado" : MOTIVO[p.motivo ?? ""] ?? null;
+    return p.caminho ? `${texto} [print da tela agora: ${p.caminho} — abra se precisar]` : texto;
+  } catch (e) {
+    if (s) s.print = `sem print: ${e}`;
+    return texto;
+  }
+}
+
+async function enviar(fala: string) {
   if (!s) return;
-  s.voce = texto;
+  const tid = s.tid;
+  s.voce = fala;
   s.passos = [];
   s.pensando = false;
+  const texto = await comPrint(fala);
+  if (!s || s.tid !== tid) return;
   // Como colado (um bloco só), e o Enter depois.
-  api.termInput(s.tid, `\x1b[200~${texto}\x1b[201~`);
-  const tid = s.tid;
+  api.termInput(tid, `\x1b[200~${texto}\x1b[201~`);
   setTimeout(() => api.termInput(tid, "\r"), 150);
   fase("enviado");
   clearTimeout(timerEnvio);
@@ -285,7 +322,22 @@ function acao(a: string) {
     case "fechar":
       encerrar();
       break;
+    case "visao":
+      // Ligada: desliga. Desligada: escolhe a área (painel da gravação).
+      if (s.visao) {
+        s.visao = null;
+        s.print = null;
+        mostrar();
+      } else escolherArea();
+      break;
+    case "visao-trocar":
+      escolherArea();
+      break;
   }
+}
+
+function escolherArea() {
+  void invoke("gravacao_preparar", { escolher: true }).catch((e) => h?.toast(String(e), 5000));
 }
 
 /** Liga as escutas (uma vez, quando o recurso Voz liga). */
@@ -297,7 +349,7 @@ export function ligarVivo(host: Host) {
     void listen<{ texto: string }>("vivo-frase", (e) => {
       if (!s) return;
       const t = e.payload.texto.trim();
-      if (t) enviar(t);
+      if (t) void enviar(t);
       else fase("ouvindo");
     });
     void listen<{ fase: string; erro: string | null }>("vivo", (e) => {
@@ -324,6 +376,15 @@ export function ligarVivo(host: Host) {
       saveSettings();
     });
     void listen("vivo-atalho", () => void alternarVivo());
+    // Área escolhida no painel (gravar.ts, modo escolher).
+    void listen<AreaVisao>("vivo-area", (e) => {
+      settings.voz.visao = e.payload;
+      saveSettings();
+      if (!s) return;
+      s.visao = e.payload;
+      s.print = null;
+      mostrar();
+    });
   }
   return () => {
     parar();

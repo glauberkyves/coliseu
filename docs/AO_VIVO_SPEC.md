@@ -32,7 +32,7 @@ Wayland (ver §10).
 | Eco | **Meio-duplex**: microfone pausado enquanto o Coliseu fala e enquanto o Claude trabalha | Sem eco nem frases soltas no meio do trabalho; dispensa fone |
 | Envio | O texto vai para o terminal como digitado + Enter (mesmo caminho do índice da gravação) | Tudo fica visível no terminal; mesma sessão, mesma conta |
 | Saber o que o Claude faz | `~/.claude/sessions/<pid>.json` (busy / idle / waiting, já lido em `agents.rs`) + o `.jsonl` da conversa (já achado em `context.rs`) | Sem hooks; mesmo dado que as notificações usam |
-| Visão | Print da área escolhida (seleção / tela / janela — o painel da gravação) a cada fala, com o caminho no texto enviado | Reaproveita `gravacao/x11.rs`; o Claude abre só se precisar |
+| Visão | Print da área escolhida (seleção / tela / janela — o painel da gravação, no modo **escolher**: o botão vira "Ver esta área" e nada é gravado) a cada fala, com o caminho no texto enviado: `<fala> [print da tela agora: ~/.cache/coliseu/vivo/…/03.png — abra se precisar]`. Sem print novo quando a tela não mudou (mesmo filtro da gravação), quando a janela em foco parece ter senha/token, ou, no modo Janela, quando o Coliseu está em foco; a janela flutuante diz o motivo | Reaproveita `gravacao/x11.rs`; o Claude abre só se precisar |
 | Downloads | Motor (~25 MB, SHA-256 fixo, com `VERSAO`: o Coliseu baixa de novo quando o dele é mais novo) + voz (~63 MB, do repositório oficial de vozes, tamanho conferido com o catálogo) em `{coliseu}/voz/`; o modelo do Parakeet (~416 MB, SHA-256 fixo) só na primeira vez que o modo ao vivo começa. Tudo só com confirmação | Nada é baixado sem o usuário ver |
 
 ## 3. Janela flutuante
@@ -72,7 +72,7 @@ trabalha, um por ferramenta, em português curto: "Leu `x`", "Editou `x`",
 (o conteúdo do raciocínio não é mostrado — nem sempre vem no arquivo).
 
 **Rodapé:** a última fala transcrita (para conferir se entendeu certo) e, com a
-visão ligada, a área escolhida com **trocar** (abre o painel da gravação).
+a linha da visão: desligada (**Ligar**) ou a área e o que aconteceu com o último print, com **Trocar** e ✕ (desliga).
 
 ✕ encerra o modo ao vivo. Fechar o Coliseu também encerra.
 
@@ -169,7 +169,8 @@ original pode ser apagado).
    flutuante com estados e passos (§3, §4) + atalho global. Download do modelo
    do Parakeet e do motor versão 2.
 3. **Visão.** Escolher a área (painel da gravação), print a cada fala, caminho
-   no texto enviado, não repetir print igual ao anterior.
+   no texto enviado, não repetir print igual ao anterior. A última área fica
+   salva; "Ligar a visão ao começar" (Configurações → Voz) já começa com ela.
 
 Cada passo é testado no Xvfb e aprovado antes do próximo.
 

@@ -20,4 +20,8 @@ export interface UiVivo {
   /** Motivo do "aguardando você". */
   espera: string | null;
   erro: string | null;
+  /** Visão ligada: o que o Claude vê ("Janela em foco", "Tela 1920 × 1080"…). */
+  visao: string | null;
+  /** O que aconteceu com o print da última fala ("print enviado", "tela igual"…). */
+  print: string | null;
 }

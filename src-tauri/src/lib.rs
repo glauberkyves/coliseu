@@ -613,7 +613,8 @@ fn vivo_ouvir(on: bool) {
 
 #[tauri::command]
 fn vivo_parar() {
-    vivo::parar()
+    vivo::parar();
+    gravacao::limpar_vivo();
 }
 
 #[tauri::command]
@@ -634,7 +635,7 @@ fn vivo_janela(app: AppHandle, abrir: bool, x: Option<f64>, y: Option<f64>) -> R
     if !abrir {
         return Ok(());
     }
-    let (larg, alt) = (340.0, 236.0);
+    let (larg, alt) = (340.0, 262.0);
     // Sem posição salva: canto inferior direito do monitor onde está o mouse.
     let (px, py) = match (x, y) {
         (Some(x), Some(y)) => (x, y),
@@ -809,8 +810,14 @@ fn fs_reveal(st: State<AppState>, path: String) -> Res<()> {
 }
 
 #[tauri::command]
-async fn gravacao_preparar(app: AppHandle) -> Res<()> {
-    gravacao::preparar(&app)
+async fn gravacao_preparar(app: AppHandle, escolher: Option<bool>) -> Res<()> {
+    gravacao::preparar(&app, escolher.unwrap_or(false))
+}
+
+/// Visão do modo ao vivo: print da área para a fala que vai ser enviada.
+#[tauri::command]
+async fn vivo_print(area: gravacao::Area) -> Res<gravacao::PrintVivo> {
+    tauri::async_runtime::spawn_blocking(move || gravacao::print_vivo(area)).await.map_err(err)?
 }
 
 #[tauri::command]
@@ -1323,6 +1330,7 @@ pub fn run() {
             gravacao_iniciar,
             gravacao_parar,
             gravacao_estado,
+            vivo_print,
             update_run,
             update_restart,
             drop_files,
