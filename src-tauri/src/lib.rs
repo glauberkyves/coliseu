@@ -664,7 +664,9 @@ fn vivo_janela(app: AppHandle, abrir: bool, x: Option<f64>, y: Option<f64>) -> R
         .focused(false)
         .inner_size(larg, alt)
         .position(px, py)
-        .background_color(tauri::window::Color(20, 20, 24, 255))
+        // Transparente: o cartão (vivo.css) desenha os cantos arredondados.
+        .transparent(true)
+        .shadow(false)
         .build()
         .map(|_| ())
         .map_err(err)
