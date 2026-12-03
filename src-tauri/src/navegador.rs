@@ -167,7 +167,7 @@ fn abrir_no_chrome(bin: &str, url: &str) -> Result<(), String> {
 // projetos e todas as contas (o `~/.claude` é o mesmo) e sai apagando o arquivo.
 
 const REGRA: &str = "\
-<!-- Instalado pelo Coliseu (Configurações → Navegador). Para tirar, apague este arquivo ou use \"Remover\" lá. -->
+<!-- Instalado pelo Coliseu. Para tirar, use \"Remover a regra\" em Configurações → Navegador (apagado à mão, o Coliseu põe de volta ao abrir). -->
 # Navegador
 
 Há dois caminhos para controlar o Chrome do usuário:
@@ -186,8 +186,15 @@ fn regra_caminho() -> PathBuf {
     home().join(".claude").join("rules").join("coliseu-navegador.md")
 }
 
+/// Marca de "o usuário removeu a regra": uma só para todas as instâncias (a regra
+/// também é uma só, no `~/.claude`).
+fn regra_recusada() -> PathBuf {
+    dirs::config_dir().unwrap_or_else(|| home().join(".config")).join("coliseu").join("sem-regra-navegador")
+}
+
 /// Instala (ou atualiza) a regra.
 pub fn regra_instalar() -> Result<(), String> {
+    let _ = fs::remove_file(regra_recusada());
     let p = regra_caminho();
     fs::create_dir_all(p.parent().unwrap()).map_err(|e| e.to_string())?;
     if fs::read_to_string(&p).is_ok_and(|s| s == REGRA) {
@@ -196,16 +203,21 @@ pub fn regra_instalar() -> Result<(), String> {
     fs::write(&p, REGRA).map_err(|e| format!("não deu para gravar {}: {e}", p.display()))
 }
 
+/// Tira a regra e lembra disso, para não voltar ao abrir o app.
 pub fn regra_remover() -> Result<(), String> {
+    let m = regra_recusada();
+    fs::create_dir_all(m.parent().unwrap()).map_err(|e| e.to_string())?;
+    fs::write(&m, "").map_err(|e| e.to_string())?;
     match fs::remove_file(regra_caminho()) {
         Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.to_string()),
         _ => Ok(()),
     }
 }
 
-/// Ao abrir o app: se a regra está instalada, deixa no texto desta versão.
-pub fn regra_atualizar() {
-    if regra_caminho().is_file() {
+/// Ao abrir o app: a regra vem ligada. Instala (ou deixa no texto desta versão)
+/// sempre que o Claude Code está instalado, a não ser que o usuário a tenha removido.
+pub fn regra_garantir() {
+    if home().join(".claude").is_dir() && !regra_recusada().exists() {
         let _ = regra_instalar();
     }
 }

@@ -26,10 +26,13 @@ todas as contas, porque o `~/.claude` é o mesmo):
 - no DevTools, vários passos na mesma página num `evaluate_script` só (a ideia
   boa do browser-use, que avaliamos e não adotamos: o MCP dele não tem segredos).
 
-Instalada pelo **Ligar** (junto com o MCP) ou pelo **Ativar** em Configurações →
-Navegador, que também tem **Remover a regra**. O arquivo é só do Coliseu: ao abrir,
-se existe, é reescrito com o texto desta versão. Desligar o recurso não o apaga
-(como o MCP). Alternativa descartada: `CLAUDE_CODE_ENABLE_CFC=0` por terminal, porque o
+**Vem ligada:** ao abrir, se o Claude Code está instalado (`~/.claude` existe), o
+Coliseu instala a regra ou a reescreve com o texto desta versão. **Remover a regra**
+(Configurações → Navegador) apaga o arquivo e grava a marca
+`~/.config/coliseu/sem-regra-navegador` (uma só para todas as instâncias, como a
+regra), e aí o Coliseu não a põe de volta; **Ativar** ou **Ligar** tiram a marca.
+Apagar o arquivo à mão não basta: volta ao abrir (o cabeçalho do arquivo avisa).
+Desligar o recurso Navegador não a apaga (como o MCP). Alternativa descartada: `CLAUDE_CODE_ENABLE_CFC=0` por terminal, porque o
 Coliseu não sabe em que conta a extensão está logada.
 
 ## Verificação (`navegador_check`)

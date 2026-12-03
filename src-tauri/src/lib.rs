@@ -1190,7 +1190,7 @@ pub fn run() {
             }
             chat::init(app.handle());
             std::thread::spawn(gravacao::limpar);
-            std::thread::spawn(navegador::regra_atualizar);
+            std::thread::spawn(navegador::regra_garantir);
             // Ctrl+Shift+G de qualquer programa: grava/para as etapas (a interface decide o terminal).
             {
                 use tauri_plugin_global_shortcut::ShortcutState;

@@ -628,7 +628,7 @@ async function loadNavegador(m: HTMLElement) {
     <div class="field">
       <div class="label">Se um caminho falhar, tentar o outro ${c.regra ? `<span class="rs on">${icon("check", 13)} Ativo</span>` : ""}</div>
       <p class="hint" style="margin:0 0 8px">Uma regra para o Claude: se a extensão não conectar (logada em outra conta, por exemplo), ele faz a mesma tarefa pelo DevTools em vez de desistir, e vice-versa.
-        Fica em <code>~/.claude/rules/coliseu-navegador.md</code> e vale para todas as contas e projetos.</p>
+        Vem ligada: fica em <code>~/.claude/rules/coliseu-navegador.md</code> e vale para todas as contas e projetos. Se você remover, o Coliseu não põe de volta.</p>
       <button class="btn ${c.regra ? "" : "primary"}" data-act="nav-regra" data-on="${c.regra ? "0" : "1"}" style="align-self:flex-start">${c.regra ? "Remover a regra" : "Ativar"}</button>
     </div>`;
   // Enquanto falta algo que se resolve fora do app (Chrome, depuração), confere sozinho.
