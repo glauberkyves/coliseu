@@ -19,6 +19,10 @@
 //! as credenciais da conta para onde o link dele aponta, e `sync_terms` mantém
 //! item e perfil iguais ("o mais novo vence"). O link term/<termId> continua
 //! sendo o registro de qual conta o terminal usa.
+//!
+//! Token mais novo de um terminal só vai para o perfil depois de conferido
+//! (`/api/oauth/profile`) que é da mesma conta: um `/login` com outra conta no
+//! terminal não troca a conta do perfil (`term_sync_action`).
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -86,6 +90,9 @@ pub struct Usage {
     /// true = números vindos do cache (a consulta nova falhou ou ainda não é hora).
     #[serde(default)]
     pub stale: bool,
+    /// true = o token guardado no perfil é de outra conta (os números seriam da outra).
+    #[serde(skip)]
+    pub wrong_account: bool,
 }
 
 fn now_ms() -> u64 {
@@ -780,10 +787,16 @@ fn sync_terms() {
         let Some(p) = read_json(&pfile) else { continue };
         let svc = kc_service_for(&term_link_path(&tid));
         let switched = seen.get(&tid).is_some_and(|old| *old != pid);
-        let r = match kc_read(&svc) {
-            Some(t) if !switched && t == p => Ok(()),
-            Some(t) if !switched && expires_at(&t) > expires_at(&p) => write_secret(&pfile, &t),
-            _ => kc_write(&svc, &p),
+        let t = kc_read(&svc);
+        // Só pergunta o dono quando o token do terminal iria para o perfil.
+        let owner = match (&t, load_profile(&pid)) {
+            (Some(t), Some(prof)) if !switched && *t != p && expires_at(t) > expires_at(&p) => owner_known(t, &prof),
+            _ => None,
+        };
+        let r = match term_sync_action(t.as_ref(), &p, switched, owner) {
+            TermSync::Nada | TermSync::Verificar => Ok(()),
+            TermSync::ParaPerfil => t.as_ref().map_or(Ok(()), |t| write_secret(&pfile, t)),
+            TermSync::ParaTerminal => kc_write(&svc, &p),
         };
         match r {
             Ok(()) => {
@@ -791,6 +804,42 @@ fn sync_terms() {
             }
             Err(e) => eprintln!("[coliseu] sync do terminal {tid} falhou: {e}"),
         }
+    }
+}
+
+/// O que `sync_terms` faz com o item do terminal e o perfil da conta dele.
+#[derive(Debug, PartialEq)]
+enum TermSync {
+    Nada,
+    /// O terminal tem o token mais novo da mesma conta: vai para o perfil.
+    ParaPerfil,
+    /// O perfil vai para o item do terminal (item novo, conta trocada ou perfil mais novo).
+    ParaTerminal,
+    /// Token mais novo de dono ainda desconhecido: espera a verificação (próxima volta).
+    Verificar,
+}
+
+/// Decide o sync de um terminal.
+///
+/// - `term`: credenciais no item do terminal (`None` = item não existe).
+/// - `prof`: credenciais do perfil para onde o link do terminal aponta.
+/// - `switched`: o terminal acabou de trocar de conta.
+/// - `owner`: o token do terminal é da conta do perfil? (`None` = não se sabe).
+///
+/// Um `/login` com outra conta dentro do terminal deixa no item um token mais novo
+/// de outra conta; copiá-lo ("o mais novo vence") trocava a conta do perfil sem
+/// aviso. Esse token fica só no terminal.
+fn term_sync_action(term: Option<&Value>, prof: &Value, switched: bool, owner: Option<bool>) -> TermSync {
+    let Some(t) = term.filter(|_| !switched) else { return TermSync::ParaTerminal };
+    if t == prof || owner == Some(false) {
+        return TermSync::Nada;
+    }
+    if expires_at(t) <= expires_at(prof) {
+        return TermSync::ParaTerminal;
+    }
+    match owner {
+        Some(_) => TermSync::ParaPerfil,
+        None => TermSync::Verificar,
     }
 }
 
@@ -825,6 +874,131 @@ pub fn prune_terms(live: &[String]) {
             remove_term(&n);
         }
     }
+}
+
+// ---------- Dono do token ----------
+
+/// Conta dona de um access token, segundo `GET /api/oauth/profile`.
+#[derive(Clone, Debug, PartialEq)]
+struct Owner {
+    uuid: Option<String>,
+    email: Option<String>,
+}
+
+/// Lê `account.uuid` e `account.email` da resposta do profile.
+fn parse_owner(v: &Value) -> Option<Owner> {
+    let a = v.get("account")?;
+    let uuid = a.get("uuid").and_then(Value::as_str).map(str::to_owned);
+    let email = a.get("email").and_then(Value::as_str).map(str::to_owned);
+    (uuid.is_some() || email.is_some()).then_some(Owner { uuid, email })
+}
+
+/// O token é da conta do perfil? Pelo uuid quando os dois têm; senão pelo e-mail (label).
+fn owner_matches(p: &Profile, o: &Owner) -> bool {
+    match (&o.uuid, &p.account_uuid) {
+        (Some(a), Some(b)) => a == b,
+        _ => o.email.as_deref().is_some_and(|e| e.eq_ignore_ascii_case(&p.label)),
+    }
+}
+
+/// Chave do cache de donos: sha256 do access token, para o token não ficar no cache.
+fn token_key(creds: &Value) -> Option<String> {
+    use sha2::{Digest, Sha256};
+    let t = creds["claudeAiOauth"]["accessToken"].as_str()?;
+    Some(Sha256::digest(t.as_bytes()).iter().take(16).map(|b| format!("{b:02x}")).collect())
+}
+
+fn load_profile(id: &str) -> Option<Profile> {
+    serde_json::from_value(read_json(&profile_dir(id).join("profile.json"))?).ok()
+}
+
+/// Donos já conferidos (chave = `token_key`). Um token só é perguntado uma vez.
+static OWNERS: std::sync::LazyLock<parking_lot::Mutex<std::collections::HashMap<String, Owner>>> =
+    std::sync::LazyLock::new(Default::default);
+/// Verificações em andamento ou que falharam: chave → não tentar antes de (ms).
+static OWNERS_RETRY: std::sync::LazyLock<parking_lot::Mutex<std::collections::HashMap<String, u64>>> =
+    std::sync::LazyLock::new(Default::default);
+/// Espera entre tentativas de verificar o mesmo token (sem rede, API fora).
+const OWNER_RETRY_MS: u64 = 5 * 60_000;
+
+/// Pergunta à API de quem é o token. Erros: rede, timeout, HTTP ≠ 2xx, resposta sem `account`.
+async fn fetch_owner(token: &str) -> anyhow::Result<Owner> {
+    let r = reqwest::Client::new()
+        .get(PROFILE_URL)
+        .bearer_auth(token)
+        .header("anthropic-beta", "oauth-2025-04-20")
+        .header("User-Agent", "coliseu/0.1")
+        .timeout(std::time::Duration::from_secs(10))
+        .send()
+        .await?;
+    if !r.status().is_success() {
+        anyhow::bail!("HTTP {}", r.status());
+    }
+    parse_owner(&r.json::<Value>().await?).ok_or_else(|| anyhow::anyhow!("resposta sem conta"))
+}
+
+/// Dono do token das credenciais, do cache ou da API (`None` se não deu para saber).
+async fn owner_of(creds: &Value) -> Option<Owner> {
+    let key = token_key(creds)?;
+    if let Some(o) = OWNERS.lock().get(&key) {
+        return Some(o.clone());
+    }
+    let token = creds["claudeAiOauth"]["accessToken"].as_str()?;
+    match fetch_owner(token).await {
+        Ok(o) => {
+            OWNERS.lock().insert(key.clone(), o.clone());
+            OWNERS_RETRY.lock().remove(&key);
+            Some(o)
+        }
+        Err(e) => {
+            eprintln!("[coliseu] não consegui conferir a conta de um token: {e}");
+            OWNERS_RETRY.lock().insert(key, now_ms() + OWNER_RETRY_MS);
+            None
+        }
+    }
+}
+
+/// Mensagem para a tela de uso quando o token do perfil é de outra conta (`None` = é da conta certa).
+fn wrong_account_error(p: &Profile, o: &Owner) -> Option<String> {
+    if owner_matches(p, o) {
+        return None;
+    }
+    let quem = o.email.as_deref().unwrap_or("outra conta");
+    Some(format!("as credenciais salvas são de {quem}: entre de novo nesta conta"))
+}
+
+/// Uso com erro, sem números, se o token guardado no perfil `id` for de outra conta.
+/// Sem resposta da API (rede, timeout), não bloqueia: devolve `None`.
+async fn wrong_account_usage(id: &str, creds: &Value) -> Option<Usage> {
+    // Sem rede ou com a API recusando, não pergunta de novo a cada consulta de uso
+    // (no máximo uma tentativa a cada 5 min por token, como no sync).
+    let key = token_key(creds)?;
+    if !OWNERS.lock().contains_key(&key) && OWNERS_RETRY.lock().get(&key).is_some_and(|at| now_ms() < *at) {
+        return None;
+    }
+    let (p, o) = (load_profile(id)?, owner_of(creds).await?);
+    let error = wrong_account_error(&p, &o)?;
+    Some(Usage { error: Some(error), fetched_at: now_ms(), wrong_account: true, ..Default::default() })
+}
+
+/// Versão para o sync (síncrono): responde pelo cache; sem resposta, confere em
+/// segundo plano (no máximo uma tentativa a cada 5 min por token) e devolve `None`.
+fn owner_known(creds: &Value, p: &Profile) -> Option<bool> {
+    let key = token_key(creds)?;
+    if let Some(o) = OWNERS.lock().get(&key) {
+        return Some(owner_matches(p, o));
+    }
+    let now = now_ms();
+    let mut retry = OWNERS_RETRY.lock();
+    if retry.get(&key).is_some_and(|at| now < *at) {
+        return None;
+    }
+    retry.insert(key, now + OWNER_RETRY_MS);
+    let creds = creds.clone();
+    tauri::async_runtime::spawn(async move {
+        owner_of(&creds).await;
+    });
+    None
 }
 
 // ---------- Uso (5h / 7d) ----------
@@ -877,6 +1051,10 @@ async fn fetch_usage(id: &str, may_refresh: bool) -> (Usage, Option<u64>) {
             out.error = Some(format!("{e}"));
             return (out, None);
         }
+    }
+    // Credenciais de outra conta no perfil: os números seriam da outra conta.
+    if let Some(u) = wrong_account_usage(id, &creds).await {
+        return (u, None);
     }
     let token = creds["claudeAiOauth"]["accessToken"].as_str().unwrap_or_default().to_owned();
     let resp = reqwest::Client::new()
@@ -950,6 +1128,13 @@ fn save_cache(m: &std::collections::HashMap<String, CacheEntry>) {
 pub async fn usage(id: &str, may_refresh: bool, force: bool) -> Usage {
     let now = now_ms();
     let cached = USAGE_CACHE.lock().get(id).cloned().unwrap_or_default();
+    // O cache também pode ter números da outra conta (gravados antes da conferência
+    // ou por outra instância do app, que divide o mesmo arquivo).
+    if let Some(creds) = read_json(&profile_dir(id).join(CREDS)) {
+        if let Some(u) = wrong_account_usage(id, &creds).await {
+            return u;
+        }
+    }
     if !force && now < cached.next_at {
         if let Some(mut g) = cached.good {
             g.stale = now - g.fetched_at > MIN_INTERVAL_MS;
@@ -961,7 +1146,12 @@ pub async fn usage(id: &str, may_refresh: bool, force: bool) -> Usage {
     let (fresh, rate_limited) = fetch_usage(id, may_refresh).await;
     let mut cache = USAGE_CACHE.lock();
     let entry = cache.entry(id.to_owned()).or_default();
-    let result = if fresh.five_hour.is_some() || fresh.seven_day.is_some() {
+    let result = if fresh.wrong_account {
+        // Os números guardados também eram da outra conta.
+        entry.good = None;
+        entry.next_at = now + MIN_INTERVAL_MS;
+        fresh
+    } else if fresh.five_hour.is_some() || fresh.seven_day.is_some() {
         entry.good = Some(fresh.clone());
         entry.next_at = now + MIN_INTERVAL_MS;
         entry.backoff_ms = 0;
@@ -1051,5 +1241,79 @@ mod platform_tests {
         assert_eq!(kc_read(svc), Some(v2));
         kc_delete(svc);
         assert_eq!(kc_read(svc), None);
+    }
+}
+
+/// Token de uma conta não pode ir para o perfil de outra (02/12/2026: um `/login`
+/// com a conta B num terminal da conta A sobrescreveu o perfil de A, e as duas mostravam o mesmo uso).
+#[cfg(test)]
+mod owner_tests {
+    use super::*;
+    use serde_json::json;
+
+    fn creds(token: &str, exp: u64) -> Value {
+        json!({ "claudeAiOauth": { "accessToken": token, "expiresAt": exp } })
+    }
+
+    fn prof(uuid: &str, email: &str) -> Profile {
+        Profile { id: "p".into(), label: email.into(), account_uuid: Some(uuid.into()), ..Default::default() }
+    }
+
+    #[test]
+    fn terminal_mais_novo_da_mesma_conta_vai_para_o_perfil() {
+        assert_eq!(term_sync_action(Some(&creds("b", 2)), &creds("a", 1), false, Some(true)), TermSync::ParaPerfil);
+    }
+
+    #[test]
+    fn terminal_mais_novo_de_outra_conta_nao_toca_o_perfil() {
+        assert_eq!(term_sync_action(Some(&creds("b", 2)), &creds("a", 1), false, Some(false)), TermSync::Nada);
+        assert_eq!(term_sync_action(Some(&creds("b", 1)), &creds("a", 2), false, Some(false)), TermSync::Nada);
+    }
+
+    #[test]
+    fn terminal_mais_novo_sem_dono_conhecido_espera_a_verificacao() {
+        assert_eq!(term_sync_action(Some(&creds("b", 2)), &creds("a", 1), false, None), TermSync::Verificar);
+    }
+
+    #[test]
+    fn regras_antigas_continuam() {
+        let p = creds("a", 2);
+        assert_eq!(term_sync_action(Some(&p), &p, false, None), TermSync::Nada);
+        assert_eq!(term_sync_action(None, &p, false, None), TermSync::ParaTerminal);
+        assert_eq!(term_sync_action(Some(&creds("b", 3)), &p, true, None), TermSync::ParaTerminal);
+        assert_eq!(term_sync_action(Some(&creds("b", 1)), &p, false, None), TermSync::ParaTerminal);
+    }
+
+    #[test]
+    fn le_o_dono_da_resposta_do_profile() {
+        let v = json!({ "account": { "uuid": "u1", "email": "a@x.com" }, "organization": { "name": "X" } });
+        assert_eq!(parse_owner(&v), Some(Owner { uuid: Some("u1".into()), email: Some("a@x.com".into()) }));
+        assert_eq!(parse_owner(&json!({ "error": "x" })), None);
+    }
+
+    #[test]
+    fn confere_dono_por_uuid_ou_email() {
+        let p = prof("u1", "a@x.com");
+        assert!(owner_matches(&p, &Owner { uuid: Some("u1".into()), email: None }));
+        assert!(!owner_matches(&p, &Owner { uuid: Some("u2".into()), email: Some("a@x.com".into()) }));
+        assert!(owner_matches(&p, &Owner { uuid: None, email: Some("A@X.com".into()) }));
+        assert!(!owner_matches(&p, &Owner { uuid: None, email: Some("b@x.com".into()) }));
+    }
+
+    #[test]
+    fn erro_de_conta_errada_so_quando_o_dono_e_outro() {
+        let p = prof("u1", "a@x.com");
+        assert_eq!(wrong_account_error(&p, &Owner { uuid: Some("u1".into()), email: None }), None);
+        let e = wrong_account_error(&p, &Owner { uuid: Some("u2".into()), email: Some("b@x.com".into()) }).unwrap();
+        assert!(e.contains("b@x.com"));
+        assert!(wrong_account_error(&p, &Owner { uuid: Some("u2".into()), email: None }).unwrap().contains("outra conta"));
+    }
+
+    #[test]
+    fn chave_do_token_nao_guarda_o_token() {
+        let k = token_key(&creds("segredo", 1)).unwrap();
+        assert!(!k.contains("segredo"));
+        assert_eq!(Some(k), token_key(&creds("segredo", 9)));
+        assert_eq!(token_key(&json!({})), None);
     }
 }
