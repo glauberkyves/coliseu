@@ -1,6 +1,6 @@
 [package]
 name = "coliseu"
-version = "0.9.1"
+version = "0.9.2"
 description = "Terminais organizados por grupo para Claude Code / Codex"
 authors = ["Colaboradores do Coliseu"]
 license = "MIT"
