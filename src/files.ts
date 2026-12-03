@@ -1,6 +1,7 @@
 import { api, type FsEntry, type Group } from "./transport";
 import { icon, type IconName } from "./icons";
 import { esc } from "./labels";
+import { syncPlan } from "./files-sync";
 import { MOBILE, type Recurso } from "./recursos";
 
 export interface FilesHost {
@@ -20,6 +21,7 @@ const listings = new Map<string, FsEntry[]>();
 const loading = new Set<string>();
 const expanded = new Set<string>();
 const openGroups = new Set<string>();
+const syncing = new Set<string>();
 let host: FilesHost;
 let root: HTMLElement;
 let seenActive: string | undefined;
@@ -145,10 +147,35 @@ export function renderFiles() {
   body.scrollTop = scroll;
 }
 
-function refreshAll() {
-  const paths = [...expanded];
-  listings.clear();
-  paths.forEach((p) => void load(p));
+/** "Atualizar" do topo: sincroniza todos os grupos, sem piscar "carregando…". */
+async function refreshAll() {
+  const bt = root.querySelector<HTMLElement>('[data-act="refresh"] svg');
+  bt?.classList.add("spin");
+  try {
+    await Promise.all(host.groups().filter((g) => foldersOf(g).length).map(syncGroup));
+  } finally {
+    bt?.classList.remove("spin");
+  }
+}
+
+/**
+ * Relê do disco as pastas de um grupo (raízes e subpastas abertas). A listagem antiga
+ * fica na tela até a nova chegar, para a árvore não piscar "carregando…".
+ *
+ * @param g grupo a sincronizar (menu do botão direito do grupo, ou o "Atualizar" do topo para todos)
+ */
+async function syncGroup(g: Group) {
+  if (syncing.has(g.id)) return;
+  const { reload, drop } = syncPlan(foldersOf(g), expanded, listings.keys());
+  drop.forEach((p) => listings.delete(p));
+  syncing.add(g.id);
+  renderFiles();
+  try {
+    await Promise.all(reload.map(load));
+  } finally {
+    syncing.delete(g.id);
+    renderFiles();
+  }
 }
 
 function menuFor(path: string, gid: string, dir: boolean, x: number, y: number, isRoot = false) {
@@ -238,7 +265,7 @@ export function initFiles(h: FilesHost) {
   host = h;
   root = document.querySelector("#files") as HTMLElement;
   root.innerHTML = `<header class="fx-head"><span>Arquivos</span>
-      <button class="icon" data-act="refresh" title="Atualizar">${icon("refresh", 14)}</button>
+      <button class="icon" data-act="refresh" title="Atualizar do disco">${icon("refresh", 14)}</button>
       <button class="icon" data-act="close" title="Fechar (Ctrl+Shift+B)">${icon("x", 14)}</button></header>
     <div class="fx-body"></div><div class="files-resize" title="Arraste para ajustar · duplo clique para o tamanho padrão"></div>`;
   applyWidth(Number(read(W_KEY)) || W_DEFAULT);
@@ -247,7 +274,7 @@ export function initFiles(h: FilesHost) {
     const t = ev.target as HTMLElement;
     const act = t.closest<HTMLElement>("[data-act]")?.dataset.act;
     if (act === "close") return toggleFiles(false);
-    if (act === "refresh") return refreshAll();
+    if (act === "refresh") return void refreshAll();
     if (act === "remove") {
       const row = t.closest<HTMLElement>(".fx-row")!;
       const g = host.groups().find((x) => x.id === row.dataset.gid);
@@ -280,7 +307,11 @@ export function initFiles(h: FilesHost) {
     ev.preventDefault();
     if (row) return menuFor(row.dataset.path!, row.dataset.gid!, !!row.dataset.dir, ev.clientX, ev.clientY, !!row.dataset.root);
     const g = host.groups().find((x) => x.id === gh!.dataset.gid);
-    if (g) host.contextMenu(ev.clientX, ev.clientY, [["Adicionar pasta", () => addFolder(g), "plus"]]);
+    if (g)
+      host.contextMenu(ev.clientX, ev.clientY, [
+        ["Adicionar pasta", () => addFolder(g), "plus"],
+        ["Sincronizar arquivos", () => syncGroup(g), "refresh"],
+      ]);
   });
 
   bindPanelResize(root.querySelector(".files-resize") as HTMLElement, () => host.onResize());
