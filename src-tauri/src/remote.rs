@@ -74,6 +74,27 @@ fn tailscale_ip() -> Option<String> {
     crate::tls::ipv4()
 }
 
+/// Intervalo entre as tentativas de achar o IP do Tailscale quando ele ainda não subiu.
+const TAILSCALE_RETRY: std::time::Duration = std::time::Duration::from_secs(5);
+
+/// Pergunta o IP do Tailscale até ele aparecer, pausando entre as tentativas.
+/// Desiste (None) quando `alive` diz que o acesso foi religado/desligado.
+/// Existe porque o Coliseu costuma abrir no login antes do Tailscale conectar:
+/// sem isso o servidor ficava só em 127.0.0.1 até religar o acesso à mão.
+fn wait_for_tailscale_ip(
+    mut probe: impl FnMut() -> Option<String>,
+    mut alive: impl FnMut() -> bool,
+    mut pause: impl FnMut(),
+) -> Option<String> {
+    while alive() {
+        if let Some(ip) = probe() {
+            return Some(ip);
+        }
+        pause();
+    }
+    None
+}
+
 fn ct_eq(a: &str, b: &str) -> bool {
     a.len() == b.len() && a.bytes().zip(b.bytes()).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
 }
@@ -122,9 +143,12 @@ pub fn status(cfg: &config::RemoteCfg) -> RemoteStatus {
     let ts = tailscale_ip();
     let running = RUNNING.lock().as_ref().map(|(_, a)| a.clone());
     let mut urls = vec![];
+    // Só oferece o link do Tailscale se o servidor já escuta nele (o QR não pode
+    // apontar para um endereço que recusa a conexão enquanto o Tailscale não sobe).
+    let listening_on_ts = |ip: &str| running.as_ref().is_some_and(|a| a.iter().any(|x| *x == format!("{ip}:{}", cfg.port)));
     if let Some(name) = HTTPS_NAME.lock().clone() {
         urls.push(format!("https://{name}:{}/?t={}", cfg.port, cfg.token));
-    } else if let Some(ip) = &ts {
+    } else if let Some(ip) = ts.as_deref().filter(|ip| listening_on_ts(ip)) {
         urls.push(format!("http://{ip}:{}/?t={}", cfg.port, cfg.token));
     }
     urls.push(format!("http://127.0.0.1:{}/?t={}", cfg.port, cfg.token));
@@ -162,7 +186,7 @@ pub fn apply(app: &AppHandle, cfg: &config::RemoteCfg) {
     let local = SocketAddr::from(([127, 0, 0, 1], cfg.port));
     let ts_addr = tailscale_ip().and_then(|ip| ip.parse::<std::net::Ipv4Addr>().ok()).map(|ip| SocketAddr::from((ip, cfg.port)));
     if ts_addr.is_none() {
-        *LAST_ERROR.lock() = Some("Tailscale não encontrado: só acessível nesta máquina (127.0.0.1).".into());
+        *LAST_ERROR.lock() = Some("Tailscale não encontrado: por enquanto só nesta máquina (127.0.0.1); tentando de novo.".into());
     }
     let (tx, rx) = watch::channel(false);
     *RUNNING.lock() = Some((tx, [Some(local), ts_addr].iter().flatten().map(|a| a.to_string()).collect()));
@@ -175,11 +199,34 @@ pub fn apply(app: &AppHandle, cfg: &config::RemoteCfg) {
     // Nesta máquina: HTTP.
     tauri::async_runtime::spawn(serve_http(local, router.clone(), rx.clone()));
     // No Tailscale: HTTPS com o certificado da tailnet (sem ele, HTTP com aviso).
-    if let Some(addr) = ts_addr {
-        let name = crate::tls::dns_name();
-        *HTTPS_NAME.lock() = name.clone();
-        tauri::async_runtime::spawn(serve_tailscale(addr, name, router, rx, epoch));
+    match ts_addr {
+        Some(addr) => start_tailscale(addr, router, rx, epoch),
+        // Tailscale ainda não respondeu: espera numa thread e liga quando ele aparecer.
+        None => {
+            let port = cfg.port;
+            std::thread::spawn(move || {
+                let ip = wait_for_tailscale_ip(tailscale_ip, || current(epoch), || std::thread::sleep(TAILSCALE_RETRY));
+                let Some(addr) = ip.and_then(|ip| ip.parse::<std::net::Ipv4Addr>().ok()).map(|ip| SocketAddr::from((ip, port))) else {
+                    return;
+                };
+                if !current(epoch) {
+                    return;
+                }
+                *LAST_ERROR.lock() = None;
+                if let Some((_, addrs)) = RUNNING.lock().as_mut() {
+                    addrs.push(addr.to_string());
+                }
+                start_tailscale(addr, router, rx, epoch);
+            });
+        }
     }
+}
+
+/// Liga o servidor no IP do Tailscale (HTTPS se a tailnet tiver certificado).
+fn start_tailscale(addr: SocketAddr, router: Router, rx: watch::Receiver<bool>, epoch: u64) {
+    let name = crate::tls::dns_name();
+    *HTTPS_NAME.lock() = name.clone();
+    tauri::async_runtime::spawn(serve_tailscale(addr, name, router, rx, epoch));
 }
 
 async fn serve_http(addr: SocketAddr, router: Router, mut rx: watch::Receiver<bool>) {
@@ -560,6 +607,29 @@ mod tests {
     #[test]
     fn same_origin_without_origin_relies_on_cookie() {
         assert!(same_origin(&headers(None, "127.0.0.1:7878")));
+    }
+
+    #[test]
+    fn wait_for_tailscale_ip_retries_until_it_shows_up() {
+        let mut answers = vec![None, None, Some("100.98.46.104".to_string())].into_iter();
+        let mut pauses = 0;
+        let ip = wait_for_tailscale_ip(|| answers.next().flatten(), || true, || pauses += 1);
+        assert_eq!(ip.as_deref(), Some("100.98.46.104"));
+        assert_eq!(pauses, 2);
+    }
+
+    #[test]
+    fn wait_for_tailscale_ip_gives_up_when_access_is_reapplied() {
+        let mut checks = 0;
+        let ip = wait_for_tailscale_ip(
+            || None,
+            || {
+                checks += 1;
+                checks < 3
+            },
+            || {},
+        );
+        assert_eq!(ip, None);
     }
 
     #[test]
