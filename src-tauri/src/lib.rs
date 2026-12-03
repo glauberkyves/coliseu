@@ -422,6 +422,22 @@ fn term_update(st: State<AppState>, id: String, title: Option<String>, group_id:
 }
 
 #[tauri::command]
+fn term_move(st: State<AppState>, id: String, group_id: String, before: Option<String>) -> Config {
+    let mut cfg = st.cfg.lock();
+    if let Some(i) = cfg.terminals.iter().position(|t| t.id == id) {
+        let mut t = cfg.terminals.remove(i);
+        t.group_id = group_id.clone();
+        let at = before
+            .and_then(|b| cfg.terminals.iter().position(|x| x.id == b))
+            .or_else(|| cfg.terminals.iter().rposition(|x| x.group_id == group_id).map(|p| p + 1))
+            .unwrap_or(cfg.terminals.len());
+        cfg.terminals.insert(at, t);
+    }
+    persist(&cfg);
+    cfg.clone()
+}
+
+#[tauri::command]
 fn layout_save(st: State<AppState>, layout: serde_json::Value) {
     let mut cfg = st.cfg.lock();
     cfg.layout = layout;
@@ -1241,6 +1257,7 @@ pub fn run() {
             term_claim,
             term_kill,
             term_update,
+            term_move,
             layout_save,
             settings_save,
             shells_list,

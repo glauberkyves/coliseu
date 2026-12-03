@@ -545,6 +545,7 @@ async fn handle(app: &AppHandle, conn_id: &str, tx: &mpsc::UnboundedSender<Messa
         "term_create" => to(crate::term_create(st, arg(&a, "groupId")?, arg(&a, "cwd")?, arg(&a, "title")?, arg(&a, "account")?)?),
         "term_kill" => to(crate::term_kill(st, arg(&a, "id")?)),
         "term_update" => to(crate::term_update(st, arg(&a, "id")?, arg(&a, "title")?, arg(&a, "groupId")?)),
+        "term_move" => to(crate::term_move(st, arg(&a, "id")?, arg(&a, "groupId")?, arg(&a, "before")?)),
         "term_set_account" => to(crate::term_set_account(st, arg(&a, "id")?, arg(&a, "account")?)?),
         "settings_save" => to(crate::settings_save(st, arg(&a, "settings")?)),
         "accounts_list" => to(crate::accounts_list()),

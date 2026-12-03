@@ -644,7 +644,7 @@ let editing = false;
 
 function renderSidebar() {
   if (MOBILE) appRefresh();
-  if (editing) return;
+  if (editing || reordering) return;
   const nav = $("#groups");
   const ag = activeGroupId();
   const ap = activePaneId();
@@ -777,7 +777,78 @@ function inlineRename(tid: string) {
 
 let lastClick = { tid: "", at: 0 };
 
+let reordering = false;
+let justReordered = false;
+
+async function reorderTerminal(tid: string, gid: string, before: string | null) {
+  const tm = term(tid);
+  if (!tm) return;
+  if (gid !== tm.groupId) {
+    const tab = tabOfTerm(tid);
+    if (tab) tab.panes = tab.panes.filter((p) => p !== tid);
+  }
+  cfg = await api.termMove(tid, gid, before);
+  normalize();
+  saveLayout();
+  render();
+}
+
+$("#groups").addEventListener("mousedown", (ev) => {
+  const li = (ev.target as HTMLElement).closest<HTMLElement>("li.term");
+  if (MOBILE || ev.button !== 0 || !li || (ev.target as HTMLElement).closest("button, input")) return;
+  const tid = li.dataset.tid!;
+  const y0 = ev.clientY;
+  let started = false;
+  let target: { gid: string; before: string | null; mark: HTMLElement; cls: string } | null = null;
+  const clear = () => {
+    target?.mark.classList.remove(target.cls);
+    target = null;
+  };
+  const move = (e: MouseEvent) => {
+    if (!started) {
+      if (Math.abs(e.clientY - y0) < 5) return;
+      started = true;
+      reordering = true;
+      li.classList.add("reordering");
+      document.body.classList.add("term-dragging");
+    }
+    e.preventDefault();
+    clear();
+    const el = document.elementFromPoint(e.clientX, e.clientY) as HTMLElement | null;
+    const grp = el?.closest<HTMLElement>(".group");
+    const over = el?.closest<HTMLElement>("li.term");
+    if (!grp) return;
+    if (over && over !== li) {
+      const r = over.getBoundingClientRect();
+      const after = e.clientY > r.top + r.height / 2;
+      const before = after ? (over.nextElementSibling as HTMLElement | null)?.dataset.tid ?? null : over.dataset.tid!;
+      if (before === tid) return;
+      target = { gid: grp.dataset.gid!, before, mark: over, cls: after ? "drop-after" : "drop-before" };
+    } else if (!over) {
+      target = { gid: grp.dataset.gid!, before: null, mark: grp.querySelector<HTMLElement>(".group-head")!, cls: "drop-into" };
+    }
+    target?.mark.classList.add(target.cls);
+  };
+  const up = () => {
+    window.removeEventListener("mousemove", move);
+    window.removeEventListener("mouseup", up);
+    if (!started) return;
+    const drop = target;
+    clear();
+    li.classList.remove("reordering");
+    document.body.classList.remove("term-dragging");
+    reordering = false;
+    justReordered = true;
+    setTimeout(() => (justReordered = false), 0);
+    if (drop) void reorderTerminal(tid, drop.gid, drop.before);
+    else renderSidebar();
+  };
+  window.addEventListener("mousemove", move);
+  window.addEventListener("mouseup", up);
+});
+
 $("#groups").addEventListener("click", (e) => {
+  if (justReordered) return;
   const el = e.target as HTMLElement;
   if (el.closest("input.rename")) return;
   const act = el.closest<HTMLElement>("[data-act]")?.dataset.act;
