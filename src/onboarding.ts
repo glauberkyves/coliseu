@@ -429,7 +429,7 @@ async function navegador(el: HTMLElement) {
             erro.textContent = String(e);
           }
         };
-        return frag(p("Adiciona o Chrome DevTools ao Claude Code. Vale para todas as suas contas; as sessões novas já enxergam."), linha, erro);
+        return frag(p("Adiciona o Chrome DevTools ao Claude Code, com uma regra para o Claude usar o DevTools quando a extensão Claude in Chrome não conectar. Vale para todas as suas contas; as sessões novas já enxergam."), linha, erro);
       },
     },
   ];

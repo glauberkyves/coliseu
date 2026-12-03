@@ -13,6 +13,28 @@ As contas do Coliseu só trocam as credenciais (`CLAUDE_SECURESTORAGE_CONFIG_DIR
 a configuração do Claude Code (`~/.claude.json`, MCPs) é a mesma para todas.
 Por isso um `claude mcp add --scope user` vale para todas as contas.
 
+## Plano B entre a extensão e o DevTools
+
+Com a extensão ligada, o Claude Code a prefere; quando ela não conecta (logada em
+outra conta ou organização: "Browser extension is not connected"), o Claude
+desistia sem tentar o DevTools. O Coliseu instala uma **regra** para o Claude em
+`~/.claude/rules/coliseu-navegador.md` (regras do usuário: todos os projetos, e
+todas as contas, porque o `~/.claude` é o mesmo):
+
+- falhou por conexão num caminho → faz a mesma tarefa pelo outro, sem perguntar;
+- só diz que não consegue depois de tentar os dois, e diz o que falta;
+- no DevTools, vários passos na mesma página num `evaluate_script` só (a ideia
+  boa do browser-use, que avaliamos e não adotamos: o MCP dele não tem segredos).
+
+**Vem ligada:** ao abrir, se o Claude Code está instalado (`~/.claude` existe), o
+Coliseu instala a regra ou a reescreve com o texto desta versão. **Remover a regra**
+(Configurações → Navegador) apaga o arquivo e grava a marca
+`~/.config/coliseu/sem-regra-navegador` (uma só para todas as instâncias, como a
+regra), e aí o Coliseu não a põe de volta; **Ativar** ou **Ligar** tiram a marca.
+Apagar o arquivo à mão não basta: volta ao abrir (o cabeçalho do arquivo avisa).
+Desligar o recurso Navegador não a apaga (como o MCP). Alternativa descartada: `CLAUDE_CODE_ENABLE_CFC=0` por terminal, porque o
+Coliseu não sabe em que conta a extensão está logada.
+
 ## Verificação (`navegador_check`)
 
 | Item | Como confere |
@@ -22,6 +44,7 @@ Por isso um `claude mcp add --scope user` vale para todas as contas.
 | Depuração remota ligada | `~/.config/google-chrome/DevToolsActivePort` existe **e** a porta da 1ª linha aceita conexão em 127.0.0.1 (o arquivo pode sobrar de uma sessão antiga). |
 | MCP no Claude Code | `~/.claude.json` → `mcpServers["chrome-devtools"]` existe; avisa se faltar `--autoConnect` nos args. |
 | Node (para o `npx`) | o mesmo teste das ferramentas dos Primeiros passos. |
+| Regra do plano B | `~/.claude/rules/coliseu-navegador.md` existe. |
 | Extensão (opcional) | pasta `~/.config/google-chrome/*/Extensions/fcoeoabgfenejglbffodgkkbkcdhcgfn` e o conector `NativeMessagingHosts/com.anthropic.claude_code_browser_extension.json`. |
 
 Ações:
