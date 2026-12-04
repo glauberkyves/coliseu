@@ -320,6 +320,16 @@ fn clipboard_image(app: AppHandle) -> Res<Option<String>> {
     Ok(Some(path.to_string_lossy().into_owned()))
 }
 
+/// Comando que os terminais novos rodam ao abrir (`settings.ui.termStartup`).
+fn startup_cmd(settings: &serde_json::Value) -> Option<String> {
+    let ui = &settings["ui"];
+    let cmd = match ui["termStartup"].as_str().unwrap_or("") {
+        "custom" => ui["termStartupCustom"].as_str().unwrap_or("").trim(),
+        other => other,
+    };
+    (!cmd.is_empty()).then(|| cmd.to_owned())
+}
+
 #[tauri::command]
 fn term_create(
     st: State<AppState>,
@@ -327,6 +337,7 @@ fn term_create(
     cwd: Option<String>,
     title: Option<String>,
     account: Option<String>,
+    start: Option<bool>,
 ) -> Res<Terminal> {
     let mut cfg = st.cfg.lock();
     let group = cfg.groups.iter().find(|g| g.id == group_id).ok_or_else(|| tr("grupo não encontrado"))?.clone();
@@ -337,6 +348,10 @@ fn term_create(
     accounts::set_term_account(&id, account.as_deref()).map_err(err)?;
     let env = accounts::term_env(&id);
     tmux::new_session(&tmux::session_name(&id), &cwd, &env, None).map_err(err)?;
+    // Digitado no shell (não como comando da sessão): ao sair do agente, o terminal continua.
+    if let Some(cmd) = start.unwrap_or(false).then(|| startup_cmd(&cfg.settings)).flatten() {
+        tmux::send_line(&tmux::session_name(&id), &cmd);
+    }
     let n = cfg.terminals.iter().filter(|t| t.group_id == group_id).count() + 1;
     let term = Terminal {
         id,
@@ -1435,6 +1450,18 @@ mod tests {
 
     fn account_of<'a>(cfg: &'a Config, id: &str) -> Option<&'a str> {
         cfg.terminals.iter().find(|t| t.id == id).and_then(|t| t.account.as_deref())
+    }
+
+    #[test]
+    fn startup_cmd_from_settings() {
+        use serde_json::json;
+        assert_eq!(startup_cmd(&json!(null)), None);
+        assert_eq!(startup_cmd(&json!({ "ui": { "termStartup": "" } })), None);
+        assert_eq!(startup_cmd(&json!({ "ui": { "termStartup": "claude" } })).as_deref(), Some("claude"));
+        assert_eq!(startup_cmd(&json!({ "ui": { "termStartup": "codex" } })).as_deref(), Some("codex"));
+        let custom = json!({ "ui": { "termStartup": "custom", "termStartupCustom": " claude --continue " } });
+        assert_eq!(startup_cmd(&custom).as_deref(), Some("claude --continue"));
+        assert_eq!(startup_cmd(&json!({ "ui": { "termStartup": "custom", "termStartupCustom": "  " } })), None);
     }
 
     #[test]

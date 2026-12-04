@@ -134,7 +134,7 @@ function normalize() {
 async function newTerminal(groupId = activeGroupId(), split?: "row" | "col"): Promise<string | undefined> {
   if (!groupId) return;
   try {
-    const t = await api.termCreate(groupId, { cwd: cwdOfGroup(groupId) });
+    const t = await api.termCreate(groupId, { cwd: cwdOfGroup(groupId), start: true });
     placeTerminal(t, groupId, split);
     return t.id;
   } catch (e) {
@@ -1945,7 +1945,7 @@ async function boot() {
       },
       newTerminalAt: (gid, cwd) =>
         void api
-          .termCreate(gid, { cwd })
+          .termCreate(gid, { cwd, start: true })
           .then((t) => placeTerminal(t, gid))
           .catch((e) => toast(t("Erro ao criar terminal: {error}", { error: String(e) }))),
       contextMenu,
