@@ -182,6 +182,19 @@ export function rerenderFooter() {
   renderFooter();
 }
 
+/** Conta fixada no terminal aberto (undefined: sem terminal; null: segue a global). */
+let termAccount: string | null | undefined;
+
+/** A bolinha do rodapé segue o terminal aberto; redesenha só quando a conta muda. */
+export function setTermAccount(id: string | null | undefined) {
+  if (id === termAccount) return;
+  termAccount = id;
+  renderFooter();
+}
+
+/** Conta em uso: a do terminal aberto, ou a global se ele não fixa nenhuma (ou não há terminal). */
+const usingId = () => (termAccount && accountById(termAccount) ? termAccount : activeId);
+
 const FOOT_KEY = "coliseu-accounts-collapsed";
 let footCollapsed = (() => {
   try {
@@ -198,7 +211,7 @@ export function peak(...ws: (UsageWindow | null | undefined)[]) {
 }
 
 function footHead(mark: string, name: string, plan: string | null | undefined, active: boolean, p: number | null) {
-  return `<div class="acc-head">${mark}<span class="acc-name">${esc(name)}</span>${active ? `<span class="acc-dot" title="${t("Conta ativa")}"></span>` : ""}
+  return `<div class="acc-head">${mark}<span class="acc-name">${esc(name)}</span>${active ? `<span class="acc-dot" title="${termAccount === undefined ? t("Conta ativa") : t("Conta do terminal aberto")}"></span>` : ""}
     ${plan ? `<span class="acc-plan">${esc(plan)}</span>` : ""}
     ${footCollapsed ? `<span class="acc-peak ${p == null ? "" : level(p)}">${p == null ? "—" : `${p}%`}</span>` : ""}</div>`;
 }
@@ -210,7 +223,8 @@ function renderFooter() {
   const claude = list
     .map((acc) => {
       const u = usage[acc.id];
-      return `<div class="foot-acc">${footHead(`<span class="acc-mark m-claude" title="Claude">${claudeMark(13)}</span>`, shortName(acc), acc.plan, acc.id === activeId, peak(u?.fiveHour, u?.sevenDay, ...(u?.models ?? []).map((m) => m.window)))}
+      // Recolhido: o limite das 5 horas (o que trava primeiro no dia a dia).
+      return `<div class="foot-acc">${footHead(`<span class="acc-mark m-claude" title="Claude">${claudeMark(13)}</span>`, shortName(acc), acc.plan, acc.id === usingId(), peak(u?.fiveHour))}
         ${footCollapsed ? "" : usageBlock(u)}</div>`;
     })
     .join("");
@@ -532,7 +546,7 @@ export const recursoCodex: Recurso = {
   disponivel: () => true,
   rodape: () =>
     codex?.loggedIn
-      ? [{ marca: openaiMark(13), titulo: "Codex (OpenAI)", nome: "Codex", plano: codex.plan, pico: peak(codex.fiveHour, codex.weekly), corpo: codexBlock(false) }]
+      ? [{ marca: openaiMark(13), titulo: "Codex (OpenAI)", nome: "Codex", plano: codex.plan, pico: peak(codex.fiveHour), corpo: codexBlock(false) }]
       : [],
   contas: { titulo: "Codex", render: renderCodexCard, atualizar: (forcar) => refreshCodex(forcar) },
   ligar() {
