@@ -352,6 +352,10 @@ export interface Transport {
   fsWrite(path: string, text: string, mtime?: number): Promise<number>;
   fsOpen(path: string): Promise<void>;
   fsReveal(path: string): Promise<void>;
+  /** Vigia estas pastas (as abertas no painel Arquivos); vazio para de vigiar. Só no desktop. */
+  fsWatch?(dirs: string[]): Promise<void>;
+  /** Pastas vigiadas cujo conteúdo mudou (arquivo criado, apagado ou renomeado). */
+  onFsChanged?(cb: (dirs: string[]) => void): void;
   /** Navegador: Chrome DevTools MCP e extensão (docs/NAVEGADOR_SPEC.md). */
   navegadorCheck(): Promise<NavegadorCheck>;
   navegadorRegra(on: boolean): Promise<void>;
@@ -514,6 +518,8 @@ export const tauriTransport: Transport = {
   fsWrite: (path, text, mtime) => invoke("fs_write", { path, text, mtime }),
   fsOpen: (path) => invoke("fs_open", { path }),
   fsReveal: (path) => invoke("fs_reveal", { path }),
+  fsWatch: (dirs) => invoke("fs_watch", { dirs }),
+  onFsChanged: (cb) => void listen<string[]>("fs-changed", (e) => cb(e.payload)),
   navegadorCheck: () => invoke("navegador_check"),
   navegadorRegra: (on) => invoke("navegador_regra", { on }),
   navegadorAbrirDepuracao: () => invoke("navegador_abrir_depuracao"),

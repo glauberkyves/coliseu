@@ -1,7 +1,7 @@
 // Rodar: node --test tests/
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { syncPlan } from "../src/files-sync.ts";
+import { syncPlan, watchList } from "../src/files-sync.ts";
 
 const roots = ["/p/projeto"];
 
@@ -24,4 +24,10 @@ test("syncPlan não confunde pasta irmã com prefixo igual (projeto-2)", () => {
   const plan = syncPlan(roots, new Set(["/p/projeto-2/a"]), ["/p/projeto-2/b"]);
   assert.deepEqual(plan.reload, ["/p/projeto"]);
   assert.deepEqual(plan.drop, []);
+});
+
+test("watchList vigia só as pastas abertas dentro das raízes dos grupos abertos", () => {
+  const expanded = new Set(["/p/projeto", "/p/projeto/src", "/p/projeto-2", "/p/outro/x"]);
+  assert.deepEqual(watchList(["/p/projeto"], expanded), ["/p/projeto", "/p/projeto/src"]);
+  assert.deepEqual(watchList([], expanded), []);
 });

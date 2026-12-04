@@ -26,6 +26,7 @@ mod push;
 mod remote;
 mod snapshot;
 mod tmux;
+mod vigia;
 mod tls;
 
 use crate::i18n::tr;
@@ -820,6 +821,13 @@ async fn setup_check() -> onboard::Check {
     tauri::async_runtime::spawn_blocking(onboard::check).await.unwrap_or_default()
 }
 
+/// Pastas abertas no painel Arquivos: o painel recebe "fs-changed" quando o conteúdo muda.
+#[tauri::command]
+fn fs_watch(app: AppHandle, st: State<AppState>, dirs: Vec<String>) {
+    let groups = st.cfg.lock().groups.clone();
+    vigia::definir(&app, &groups, &dirs);
+}
+
 #[tauri::command]
 fn fs_list(st: State<AppState>, path: String) -> Res<Vec<files::Entry>> {
     let groups = st.cfg.lock().groups.clone();
@@ -1370,6 +1378,7 @@ pub fn run() {
             setup_projects,
             voice_set,
             fs_list,
+            fs_watch,
             fs_read,
             fs_write,
             fs_open,

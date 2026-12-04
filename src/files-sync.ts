@@ -15,3 +15,16 @@ export function syncPlan(roots: string[], expanded: Set<string>, cached: Iterabl
   const drop = [...cached].filter((p) => inGroup(p) && !reload.includes(p));
   return { reload, drop };
 }
+
+/**
+ * Pastas que o painel vigia (docs: src-tauri/src/vigia.rs): as abertas dentro das raízes
+ * dos grupos abertos no painel. Fechadas não entram: voltam a ser lidas quando abrirem.
+ *
+ * @param roots    pastas raiz dos grupos abertos no painel
+ * @param expanded pastas abertas no painel (de todos os grupos)
+ * @returns lista ordenada, para comparar com a anterior e só avisar o backend quando mudar
+ */
+export function watchList(roots: string[], expanded: Set<string>) {
+  const inside = (p: string) => roots.some((r) => p === r || p.startsWith(r.replace(/\/+$/, "") + "/"));
+  return [...expanded].filter(inside).sort();
+}

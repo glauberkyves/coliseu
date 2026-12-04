@@ -2,7 +2,7 @@ import { api, type FileDrop, type FsEntry, type Group } from "./transport";
 import { icon, type IconName } from "./icons";
 import { onLangChange, t } from "./i18n";
 import { esc } from "./labels";
-import { syncPlan } from "./files-sync";
+import { syncPlan, watchList } from "./files-sync";
 import { MOBILE, type Recurso } from "./recursos";
 
 export interface FilesHost {
@@ -48,9 +48,49 @@ function toggleDir(path: string) {
   if (expanded.has(path)) expanded.delete(path);
   else {
     expanded.add(path);
+    // Fechada ela não é vigiada: a listagem guardada aparece já e é relida por baixo.
     if (!listings.has(path)) void load(path);
+    else void refreshDir(path);
   }
   renderFiles();
+}
+
+/**
+ * Relê uma pasta sem piscar (a listagem antiga fica até a nova chegar). Pasta que sumiu
+ * sai do painel sem aviso: a mãe dela, se estiver aberta, também é relida.
+ */
+async function refreshDir(path: string) {
+  if (loading.has(path)) return;
+  loading.add(path);
+  try {
+    listings.set(path, await api.fsList(path));
+  } catch {
+    listings.delete(path);
+    expanded.delete(path);
+  } finally {
+    loading.delete(path);
+    renderFiles();
+  }
+}
+
+/** Pastas abertas (dos grupos abertos) vigiadas pelo backend; painel fechado não vigia nada. */
+let watching = "";
+function syncWatch() {
+  if (!api.fsWatch || !root) return;
+  const roots = root.hidden ? [] : host.groups().filter((g) => openGroups.has(g.id)).flatMap(foldersOf);
+  const dirs = watchList(roots, expanded);
+  const key = dirs.join("\n");
+  if (key === watching) return;
+  watching = key;
+  void api.fsWatch(dirs).catch(() => {});
+}
+
+/** Aviso do backend: relê as pastas abertas que mudaram; as fechadas perdem o cache. */
+function onFsChanged(dirs: string[]) {
+  for (const d of dirs) {
+    if (expanded.has(d)) void refreshDir(d);
+    else listings.delete(d);
+  }
 }
 
 const folderName = (p: string) => p.replace(/\/+$/, "").split("/").pop() || p;
@@ -58,8 +98,18 @@ const foldersOf = (g: Group) => g.folders ?? [];
 
 function toggleGroup(g: Group) {
   if (openGroups.has(g.id)) openGroups.delete(g.id);
-  else openGroups.add(g.id);
+  else {
+    openGroups.add(g.id);
+    refreshOpen([g]);
+  }
   renderFiles();
+}
+
+/** Recolhido (ou com o painel fechado) não é vigiado: ao reabrir, relê o que está aberto. */
+function refreshOpen(groups: Group[]) {
+  watchList(groups.flatMap(foldersOf), expanded)
+    .filter((d) => listings.has(d))
+    .forEach((d) => void refreshDir(d));
 }
 
 async function addFolder(g: Group) {
@@ -147,6 +197,7 @@ export function renderFiles() {
     })
     .join("");
   body.scrollTop = scroll;
+  syncWatch();
 }
 
 /** "Atualizar" do topo: sincroniza todos os grupos, sem piscar "carregando…". */
@@ -259,7 +310,10 @@ export function toggleFiles(open = !filesOpen()) {
   root.hidden = !open;
   document.body.classList.toggle("files-open", open);
   store(OPEN_KEY, open ? "1" : "");
-  if (open) renderFiles();
+  if (open) {
+    renderFiles();
+    refreshOpen(host.groups().filter((g) => openGroups.has(g.id)));
+  } else syncWatch();
   host.onResize();
 }
 
@@ -314,6 +368,7 @@ export function initFiles(h: FilesHost) {
   applyWidth(Number(read(W_KEY)) || W_DEFAULT);
 
   root.addEventListener("mousedown", startDrag);
+  api.onFsChanged?.(onFsChanged);
   root.addEventListener("click", (ev) => {
     if (justDragged) {
       justDragged = false;
