@@ -1859,3 +1859,9 @@ button.icon.voz.rec, button.icon.vivo.rec { color: var(--accent); animation: voz
 .voz-ficha { max-height: 50vh; overflow: auto; white-space: pre-wrap; font-size: 12px; text-align: left; }
 .btn.voz-perigo { color: var(--danger); border-color: var(--danger); }
 .toast.voz-prog { min-width: 240px; }
+
+.term.reordering { opacity: .45; }
+.term.drop-before { box-shadow: inset 0 2px 0 var(--accent); }
+.term.drop-after { box-shadow: inset 0 -2px 0 var(--accent); }
+.group-head.drop-into { box-shadow: inset 0 -2px 0 var(--accent); }
+body.term-dragging, body.term-dragging * { cursor: grabbing !important; user-select: none; }

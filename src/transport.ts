@@ -308,6 +308,7 @@ export interface Transport {
   termClaim(id: string, cols: number, rows: number): void;
   termKill(id: string): Promise<Config>;
   termUpdate(id: string, patch: { title?: string; groupId?: string }): Promise<Config>;
+  termMove(id: string, groupId: string, before: string | null): Promise<Config>;
   layoutSave(layout: unknown): void;
   settingsSave(settings: unknown): void;
   shellsList?(): Promise<string[]>;
@@ -457,6 +458,7 @@ export const tauriTransport: Transport = {
   termClaim: (id, cols, rows) => void invoke("term_claim", { id, cols, rows }),
   termKill: (id) => invoke("term_kill", { id }),
   termUpdate: (id, patch) => invoke("term_update", { id, title: patch.title, groupId: patch.groupId }),
+  termMove: (id, groupId, before) => invoke("term_move", { id, groupId, before }),
   layoutSave: (layout) => void invoke("layout_save", { layout }),
   settingsSave: (settings) => void invoke("settings_save", { settings }),
   shellsList: () => invoke("shells_list"),
@@ -698,6 +700,7 @@ function createWsTransport(): Transport {
     termKill: (id) => call("term_kill", { id }),
     termClaim: (id, cols, rows) => fire("term_claim", { id, cols, rows }),
     termUpdate: (id, patch) => call("term_update", { id, title: patch.title, groupId: patch.groupId }),
+    termMove: (id, groupId, before) => call("term_move", { id, groupId, before }),
     layoutSave: (layout) => lsSet(LAYOUT_KEY, JSON.stringify(layout)),
     settingsSave: (settings) => fire("settings_save", { settings }),
     notify: () => {},
