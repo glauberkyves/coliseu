@@ -150,14 +150,24 @@ export function loadSettings(raw: unknown) {
   // Antes dos recursos: "Acompanhar minhas PRs" e "Mostrar o Codex no rodapé".
   if (recursos.prs === undefined && r.prs?.enabled === false) recursos.prs = false;
   if (recursos.codex === undefined && r.ui?.showCodex === false) recursos.codex = false;
-  settings = {
-    recursos,
-    notify: { ...DEFAULTS.notify, ...(r.notify ?? {}) },
-    ui: { ...DEFAULTS.ui, ...(r.ui ?? {}) },
-    onboarding: { ...DEFAULTS.onboarding, ...(r.onboarding ?? {}) },
-    voz: { ...DEFAULTS.voz, ...(r.voz ?? {}), velocidade: { ...DEFAULTS.voz.velocidade, ...(r.voz?.velocidade ?? {}) } },
-    prs: { ...DEFAULTS.prs, ...(r.prs ?? {}), events: { ...DEFAULTS.prs.events, ...(r.prs?.events ?? {}) } },
-  };
+  // No mesmo objeto: a tela de Configurações aberta guarda referências (settings.ui etc.) e
+  // um objeto novo a cada sincronização faria as mudanças seguintes irem para o antigo.
+  const events = refill(settings.prs?.events ?? {}, { ...DEFAULTS.prs.events, ...(r.prs?.events ?? {}) });
+  const velocidade = refill(settings.voz?.velocidade ?? {}, { ...DEFAULTS.voz.velocidade, ...(r.voz?.velocidade ?? {}) });
+  refill(settings, {
+    recursos: refill(settings.recursos ?? {}, recursos),
+    notify: refill(settings.notify ?? {}, { ...DEFAULTS.notify, ...(r.notify ?? {}) }),
+    ui: refill(settings.ui ?? {}, { ...DEFAULTS.ui, ...(r.ui ?? {}) }),
+    onboarding: refill(settings.onboarding ?? {}, { ...DEFAULTS.onboarding, ...(r.onboarding ?? {}) }),
+    voz: refill(settings.voz ?? {}, { ...DEFAULTS.voz, ...(r.voz ?? {}), velocidade }),
+    prs: refill(settings.prs ?? {}, { ...DEFAULTS.prs, ...(r.prs ?? {}), events }),
+  });
+}
+
+/** Troca todo o conteúdo de `target` pelo de `src`, mantendo o objeto. */
+function refill<T extends object>(target: Partial<T>, src: T): T {
+  for (const k of Object.keys(target)) delete (target as Record<string, unknown>)[k];
+  return Object.assign(target, src);
 }
 
 export function saveSettings() {
@@ -245,18 +255,18 @@ export function openSettings(groups: Group[], onClose: () => void, onChange: () 
         <p class="hint">${t("Vale para os terminais novos. Os abertos continuam no shell em que nasceram.")}</p>
       </div>` : ""}
       <div class="field">
-        <label><span class="label">Iniciar nos terminais novos</span>
+        <label><span class="label">${t("Iniciar nos terminais novos")}</span>
           <select data-key="ui:termStartup">${[
-            ["", "Nada (só o shell)"],
+            ["", t("Nada (só o shell)")],
             ["claude", "Claude Code"],
             ["codex", "Codex"],
-            ["custom", "Outro comando"],
+            ["custom", t("Outro comando")],
           ].map(([v, l]) => `<option value="${v}" ${ui.termStartup === v ? "selected" : ""}>${l}</option>`).join("")}</select></label>
-        <p class="hint">O terminal novo já abre rodando o agente. Ao sair dele, você volta para o shell.</p>
+        <p class="hint">${t("O terminal novo já abre rodando o agente. Ao sair dele, você volta para o shell.")}</p>
       </div>
       <div class="field" id="startup-custom" ${ui.termStartup === "custom" ? "" : "hidden"}>
-        <label><span class="label">Comando</span>
-          <input type="text" data-key="ui:termStartupCustom" value="${esc(ui.termStartupCustom)}" placeholder="ex.: claude --continue, gemini, opencode" spellcheck="false" /></label>
+        <label><span class="label">${t("Comando")}</span>
+          <input type="text" data-key="ui:termStartupCustom" value="${esc(ui.termStartupCustom)}" placeholder="${t("ex.: claude --continue, gemini, opencode")}" spellcheck="false" /></label>
       </div>
       <div class="field two">
         <label><span class="label">${t("Altura da linha")}</span>
