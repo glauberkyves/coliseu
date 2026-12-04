@@ -303,6 +303,15 @@ pub fn update_alias(id: &str, alias: Option<String>) -> anyhow::Result<()> {
     Ok(())
 }
 
+fn same_identity(a: &Value, b: &Value) -> bool {
+    let (Some(ua), Some(ub)) = (a["accountUuid"].as_str(), b["accountUuid"].as_str()) else { return false };
+    ua == ub
+        && match (a["organizationUuid"].as_str(), b["organizationUuid"].as_str()) {
+            (Some(oa), Some(ob)) => oa == ob,
+            _ => true,
+        }
+}
+
 /// Primeiro uso: importa a conta logada no ~/.claude e, se existirem, os perfis
 /// do Tokaware (outro gerenciador de contas do Claude), uma única vez.
 fn import() -> anyhow::Result<()> {
@@ -317,7 +326,7 @@ fn import() -> anyhow::Result<()> {
         let (Some(creds), Some(cj)) = (read_json(&d.join(CREDS)), read_json(&d.join(".claude.json"))) else { continue };
         let oauth = cj["oauthAccount"].clone();
         let id = e.file_name().to_string_lossy().into_owned();
-        let is_global = global_uuid.is_some() && oauth["accountUuid"].as_str() == global_uuid.as_deref();
+        let is_global = same_identity(&oauth, &global_oauth);
         // A conta ativa: o ~/.claude tem o token mais recente.
         let creds = match (&global_creds, is_global) {
             (Some(g), true) if expires_at(g) >= expires_at(&creds) => g.clone(),
@@ -350,9 +359,9 @@ pub fn init() {
     }
     if active_id().filter(|id| profile_dir(id).is_dir()).is_none() {
         // Aponta `current` para a conta logada no ~/.claude (ou a primeira).
-        let uuid = read_json(&claude_json()).and_then(|v| v["oauthAccount"]["accountUuid"].as_str().map(str::to_owned));
+        let global = read_json(&claude_json()).map(|v| v["oauthAccount"].clone()).unwrap_or(Value::Null);
         let all = list();
-        let pick = all.iter().find(|p| p.account_uuid.is_some() && p.account_uuid == uuid).or(all.first());
+        let pick = all.iter().find(|p| same_identity(&p.oauth_account, &global)).or(all.first());
         if let Some(p) = pick {
             let _ = relink(&profile_dir(&p.id), &current_link());
         }
@@ -532,7 +541,7 @@ pub async fn login_finish(flow_id: &str, pasted: &str) -> anyhow::Result<Profile
 
     // Conta já existente? Atualiza as credenciais dela em vez de duplicar.
     let uuid = oauth["accountUuid"].as_str().map(str::to_owned);
-    let existing = list().into_iter().find(|p| p.config_dir.is_none() && p.account_uuid.is_some() && p.account_uuid == uuid);
+    let existing = list().into_iter().find(|p| p.config_dir.is_none() && same_identity(&p.oauth_account, &oauth));
     let mut prof = match existing {
         Some(p) => p,
         None => profile_from_oauth(&uuid::Uuid::new_v4().simple().to_string()[..12], &oauth, &creds),
@@ -693,8 +702,8 @@ fn sync_global() {
     let Some(id) = active_id() else { return };
     let Some(prof) = list().into_iter().find(|p| p.id == id) else { return };
     // Só sincroniza se o ~/.claude ainda for da mesma conta.
-    let global_uuid = read_json(&claude_json()).and_then(|v| v["oauthAccount"]["accountUuid"].as_str().map(str::to_owned));
-    if prof.account_uuid.is_some() && global_uuid != prof.account_uuid {
+    let global = read_json(&claude_json()).map(|v| v["oauthAccount"].clone()).unwrap_or(Value::Null);
+    if prof.account_uuid.is_some() && !same_identity(&prof.oauth_account, &global) {
         return;
     }
     let pfile = profile_dir(&id).join(CREDS);
@@ -1394,5 +1403,27 @@ mod model_tests {
     fn sem_limites_por_modelo_nao_mostra_nada() {
         let v = json!({ "limits": [{ "kind": "weekly_all", "group": "weekly", "scope": null, "percent_precise": 3.0 }] });
         assert!(model_windows(&v).is_empty());
+    }
+}
+
+#[cfg(test)]
+mod identity_tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn mesma_pessoa_em_outra_organizacao_e_outra_conta() {
+        let a = json!({ "accountUuid": "u1", "organizationUuid": "o1" });
+        assert!(same_identity(&a, &json!({ "accountUuid": "u1", "organizationUuid": "o1" })));
+        assert!(!same_identity(&a, &json!({ "accountUuid": "u1", "organizationUuid": "o2" })));
+        assert!(!same_identity(&a, &json!({ "accountUuid": "u2", "organizationUuid": "o1" })));
+    }
+
+    #[test]
+    fn sem_organizacao_de_um_lado_compara_so_a_conta() {
+        let a = json!({ "accountUuid": "u1" });
+        assert!(same_identity(&a, &json!({ "accountUuid": "u1", "organizationUuid": "o1" })));
+        assert!(!same_identity(&a, &json!({})));
+        assert!(!same_identity(&json!(null), &json!(null)));
     }
 }
