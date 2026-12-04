@@ -127,17 +127,17 @@ function renderBar(f: OpenFile) {
 function renderMediaBar(f: OpenFile) {
   const i = f.siblings?.indexOf(f.path) ?? -1;
   const nav = f.siblings && i >= 0 && f.siblings.length > 1
-    ? `<button class="icon" data-act="media-prev" title="Anterior (←)" ${i > 0 ? "" : "disabled"}>${icon("chevronLeft", 14)}</button>
+    ? `<button class="icon" data-act="media-prev" title="${t("Anterior (←)")}" ${i > 0 ? "" : "disabled"}>${icon("chevronLeft", 14)}</button>
        <span class="fv-meta">${i + 1}/${f.siblings.length}</span>
-       <button class="icon" data-act="media-next" title="Próxima (→)" ${i < f.siblings.length - 1 ? "" : "disabled"}>${icon("chevronRight", 14)}</button>`
+       <button class="icon" data-act="media-next" title="${t("Próxima (→)")}" ${i < f.siblings.length - 1 ? "" : "disabled"}>${icon("chevronRight", 14)}</button>`
     : "";
   barEl.innerHTML = `
     <span class="fv-path" title="${esc(f.path)}">${esc(f.path)}</span>
     ${f.mediaInfo ? `<span class="fv-meta">${esc(f.mediaInfo)}</span>` : ""}${nav}
-    <button class="icon" data-act="reload" title="Recarregar do disco">${icon("refresh", 14)}</button>
-    <button class="icon" data-act="copy" title="Copiar caminho">${icon("copy", 14)}</button>
-    <button class="icon" data-act="external" title="Abrir no app padrão">${icon("external", 14)}</button>
-    <button class="icon" data-act="close" title="Voltar aos terminais">${icon("x", 14)}</button>`;
+    <button class="icon" data-act="reload" title="${t("Recarregar do disco")}">${icon("refresh", 14)}</button>
+    <button class="icon" data-act="copy" title="${t("Copiar caminho")}">${icon("copy", 14)}</button>
+    <button class="icon" data-act="external" title="${t("Abrir no app padrão")}">${icon("external", 14)}</button>
+    <button class="icon" data-act="close" title="${t("Voltar aos terminais")}">${icon("x", 14)}</button>`;
 }
 
 /**
@@ -172,17 +172,17 @@ function renderMedia(f: OpenFile) {
     f.mediaInfo = info;
     if (files[active] === f) renderBar(f);
   };
-  const fail = (why = "Não deu para mostrar este arquivo aqui.") => {
+  const fail = (why = t("Não deu para mostrar este arquivo aqui.")) => {
     if (files[active] !== f || mediaEl.dataset.src !== src) return;
     releaseMedia();
     // Linux: H.264/AAC dependem dos plugins do GStreamer (gst-libav) instalados.
-    show("message", `${esc(why)} Use "Abrir no app padrão".`);
+    show("message", `${esc(why)} ${t("Use \"Abrir no app padrão\".")}`);
   };
   if (f.media === "image") {
     const img = new Image();
     img.decoding = "async"; // decodifica fora da thread principal: não trava os terminais
     img.alt = "";
-    img.title = "Clique para alternar entre ajustar e tamanho real";
+    img.title = t("Clique para alternar entre ajustar e tamanho real");
     img.onload = () => done(`${img.naturalWidth}×${img.naturalHeight}`);
     img.onerror = () => fail();
     img.addEventListener("click", () => mediaEl.classList.toggle("actual"));
@@ -207,7 +207,7 @@ function renderMedia(f: OpenFile) {
 async function loadVideoBlob(src: string, v: HTMLVideoElement, fail: (why?: string) => void) {
   try {
     const r = await fetch(src);
-    if (r.status === 413) return fail("Vídeo grande demais para o preview (mais de 64 MB).");
+    if (r.status === 413) return fail(t("Vídeo grande demais para o preview (mais de 64 MB)."));
     if (!r.ok) return fail();
     const b = await r.blob();
     // Trocou de arquivo enquanto carregava: descarta.

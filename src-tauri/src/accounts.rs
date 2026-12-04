@@ -974,8 +974,8 @@ fn wrong_account_error(p: &Profile, o: &Owner) -> Option<String> {
     if owner_matches(p, o) {
         return None;
     }
-    let quem = o.email.as_deref().unwrap_or("outra conta");
-    Some(format!("as credenciais salvas são de {quem}: entre de novo nesta conta"))
+    let quem = o.email.clone().unwrap_or_else(|| tr("outra conta"));
+    Some(trf("as credenciais salvas são de {quem}: entre de novo nesta conta", &[("quem", &quem)]))
 }
 
 /// Uso com erro, sem números, se o token guardado no perfil `id` for de outra conta.
@@ -1354,7 +1354,7 @@ mod owner_tests {
         assert_eq!(wrong_account_error(&p, &Owner { uuid: Some("u1".into()), email: None }), None);
         let e = wrong_account_error(&p, &Owner { uuid: Some("u2".into()), email: Some("b@x.com".into()) }).unwrap();
         assert!(e.contains("b@x.com"));
-        assert!(wrong_account_error(&p, &Owner { uuid: Some("u2".into()), email: None }).unwrap().contains("outra conta"));
+        assert!(wrong_account_error(&p, &Owner { uuid: Some("u2".into()), email: None }).unwrap().contains(&tr("outra conta")));
     }
 
     #[test]

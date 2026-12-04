@@ -96,7 +96,9 @@ const alternar = () => rhost?.setView(rhost.view() === "docker" ? "terms" : "doc
 export const recursoDocker: Recurso = {
   id: "docker",
   nome: "Docker",
-  descricao: "Containers agrupados por projeto: iniciar, parar, reiniciar, logs e shell dentro do container.",
+  get descricao() {
+    return t("Containers agrupados por projeto: iniciar, parar, reiniciar, logs e shell dentro do container.");
+  },
   icone: "box",
   marca: (n) => dockerMark(n),
   padrao: false,
@@ -104,10 +106,12 @@ export const recursoDocker: Recurso = {
   nav: {
     rotulo: "Docker",
     icone: "box",
-    titulo: "Containers do Docker (Ctrl+Shift+K)",
+    get titulo() {
+      return t("Containers do Docker (Ctrl+Shift+K)");
+    },
     extra: () => {
       const n = dockerRunningCount();
-      return n ? `<b class="pill s-done" title="containers rodando">${n}</b>` : "";
+      return n ? `<b class="pill s-done" title="${t("containers rodando")}">${n}</b>` : "";
     },
     ativo: () => rhost?.view() === "docker",
     // Sem o docker instalado, o item não aparece (o recurso continua ligado).

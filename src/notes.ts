@@ -625,15 +625,19 @@ const IS_MAC = navigator.userAgent.includes("Mac");
 /** Recurso "Notas" (docs/RECURSOS_SPEC.md): desligado por padrão. */
 export const recursoNotas: Recurso = {
   id: "notas",
-  nome: "Notas",
-  descricao: "Páginas de texto e tarefas por projeto, ao lado dos terminais (Ctrl+Shift+J).",
+  get nome() {
+    return t("Notas");
+  },
+  get descricao() {
+    return t("Páginas de texto e tarefas por projeto, ao lado dos terminais (Ctrl+Shift+J).");
+  },
   icone: "notes",
   padrao: false,
   disponivel: () => !!api.notesGet && !MOBILE,
   botao: {
     ordem: 75,
     html: () =>
-      `<button class="icon ${notesOpen() ? "on" : ""}" data-act="notes" title="Tarefas e notas do projeto (${IS_MAC ? "⌘J" : "Ctrl+Shift+J"})">${icon("notes", 15)}</button>`,
+      `<button class="icon ${notesOpen() ? "on" : ""}" data-act="notes" title="${t("Tarefas e notas do projeto ({key})", { key: IS_MAC ? "⌘J" : "Ctrl+Shift+J" })}">${icon("notes", 15)}</button>`,
   },
   acao(act) {
     if (act !== "notes") return false;

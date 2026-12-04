@@ -335,15 +335,29 @@ const IS_MAC = navigator.userAgent.includes("Mac");
 /** Recurso "Arquivos" (docs/RECURSOS_SPEC.md): painel de pastas e o visualizador. */
 export const recursoArquivos: Recurso = {
   id: "arquivos",
-  nome: "Arquivos",
-  descricao: "Painel com as pastas do grupo e visualizador de código e markdown.",
+  get nome() {
+    return t("Arquivos");
+  },
+  get descricao() {
+    return t("Painel com as pastas do grupo e visualizador de código e markdown.");
+  },
   icone: "folder",
   disponivel: () => !MOBILE,
-  nav: { rotulo: "Arquivos", icone: "folder", titulo: "Arquivos (Ctrl+Shift+B)", ativo: filesOpen, abrir: () => toggleFiles() },
+  nav: {
+    get rotulo() {
+      return t("Arquivos");
+    },
+    icone: "folder",
+    get titulo() {
+      return t("Arquivos (Ctrl+Shift+B)");
+    },
+    ativo: filesOpen,
+    abrir: () => toggleFiles(),
+  },
   botao: {
     ordem: 80,
     html: () =>
-      `<button class="icon ${filesOpen() ? "on" : ""}" data-act="files" title="Arquivos (${IS_MAC ? "⌘B" : "Ctrl+Shift+B"})">${icon("folder", 15)}</button>`,
+      `<button class="icon ${filesOpen() ? "on" : ""}" data-act="files" title="${t("Arquivos ({key})", { key: IS_MAC ? "⌘B" : "Ctrl+Shift+B" })}">${icon("folder", 15)}</button>`,
   },
   acao(act) {
     if (act !== "files") return false;

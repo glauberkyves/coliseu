@@ -5,6 +5,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { getVersion } from "@tauri-apps/api/app";
 import { age, bar, fecharContas, peak, redesenharContas } from "./accounts";
 import { avisar, confirmar } from "./dialogos";
+import { t } from "./i18n";
 import { icon, type IconName } from "./icons";
 import { esc } from "./labels";
 import { desregistrar, ligado, recursos, registrado, registrar, type Host, type Recurso } from "./recursos";
@@ -151,12 +152,12 @@ const lista = (v: string[]) => v.map((x) => `<code>${esc(x)}</code>`).join(", ")
 
 function permissoesHtml(pm: Permissoes) {
   const itens = [
-    pm.http.length ? `Internet: ${lista(pm.http)}` : "",
-    pm.arquivos.length ? `Arquivos: ${lista(pm.arquivos)}` : "",
-    pm.comandos.length ? `Procura os comandos: ${lista(pm.comandos)}` : "",
-    pm.terminal ? "Abre terminais com comandos" : "",
+    pm.http.length ? t("Internet: {list}", { list: lista(pm.http) }) : "",
+    pm.arquivos.length ? t("Arquivos: {list}", { list: lista(pm.arquivos) }) : "",
+    pm.comandos.length ? t("Procura os comandos: {list}", { list: lista(pm.comandos) }) : "",
+    pm.terminal ? t("Abre terminais com comandos") : "",
   ].filter(Boolean);
-  return itens.length ? `<ul class="plug-perm">${itens.map((i) => `<li>${i}</li>`).join("")}</ul>` : `<p class="hint">Não pede nenhuma permissão.</p>`;
+  return itens.length ? `<ul class="plug-perm">${itens.map((i) => `<li>${i}</li>`).join("")}</ul>` : `<p class="hint">${t("Não pede nenhuma permissão.")}</p>`;
 }
 
 let abertoPerm: string | null = null;
@@ -175,7 +176,7 @@ export function secaoPlugins(): string {
       <span class="tl"><b>${esc(p.nome)} <span class="plug-tag">plugin</span></b>
         <small>${esc(p.descricao)}</small>
         <small class="plug-meta">v${esc(p.versao)}${p.autor ? ` · ${esc(p.autor)}` : ""}
-          · <button class="link" data-plug="perm">Permissões</button> · <button class="link" data-plug="remover">Remover</button></small>
+          · <button class="link" data-plug="perm">${t("Permissões")}</button> · <button class="link" data-plug="remover">${t("Remover")}</button></small>
         ${erro ? `<small class="plug-erro">${esc(erro)}</small>` : ""}
         ${abertoPerm === p.id ? permissoesHtml(p.permissoes) : ""}</span>
       ${rodando ? `<label class="toggle plug-sw"><input type="checkbox" data-recurso="${esc(p.id)}" ${ligado(p.id) ? "checked" : ""} /><span class="sw"></span></label>` : ""}
@@ -184,22 +185,22 @@ export function secaoPlugins(): string {
   const oficial = (p: PluginInfo) => `<div class="row rec-row plug-row" data-plugin="${esc(p.id)}">
       <span class="rec-ic">${icon("blocks", 16)}</span>
       <span class="tl"><b>${esc(p.nome)}</b><small>${esc(p.descricao)}</small></span>
-      <button class="btn sm" data-plug="instalar">Instalar</button>
+      <button class="btn sm" data-plug="instalar">${t("Instalar")}</button>
     </div>`;
   return `<div id="plugins-sec">
     <h4 class="sec">Plugins</h4>
-    <p class="hint" style="margin:0 0 8px">Recursos que não vêm no Coliseu. Instale só plugins de quem você confia: eles rodam junto com o app.</p>
-    ${instalados.length ? `<div class="group-box">${instalados.map(linha).join("")}</div>` : `<p class="hint">Nenhum plugin instalado.</p>`}
-    ${oficiais.length ? `<div class="label" style="margin-top:12px">Plugins oficiais</div><div class="group-box">${oficiais.map(oficial).join("")}</div>` : ""}
-    <button class="btn ghost" data-plug="pasta" style="margin-top:10px">${icon("folder", 14)} Instalar de uma pasta…</button>
+    <p class="hint" style="margin:0 0 8px">${t("Recursos que não vêm no Coliseu. Instale só plugins de quem você confia: eles rodam junto com o app.")}</p>
+    ${instalados.length ? `<div class="group-box">${instalados.map(linha).join("")}</div>` : `<p class="hint">${t("Nenhum plugin instalado.")}</p>`}
+    ${oficiais.length ? `<div class="label" style="margin-top:12px">${t("Plugins oficiais")}</div><div class="group-box">${oficiais.map(oficial).join("")}</div>` : ""}
+    <button class="btn ghost" data-plug="pasta" style="margin-top:10px">${icon("folder", 14)} ${t("Instalar de uma pasta…")}</button>
   </div>`;
 }
 
 /** Cliques da seção Plugins; `redesenhar` refaz a página das Configurações. */
-export async function cliquePlugins(t: HTMLElement, redesenhar: () => void): Promise<boolean> {
-  const act = t.closest<HTMLElement>("[data-plug]")?.dataset.plug;
+export async function cliquePlugins(alvo: HTMLElement, redesenhar: () => void): Promise<boolean> {
+  const act = alvo.closest<HTMLElement>("[data-plug]")?.dataset.plug;
   if (!act) return false;
-  const id = t.closest<HTMLElement>("[data-plugin]")?.dataset.plugin;
+  const id = alvo.closest<HTMLElement>("[data-plugin]")?.dataset.plugin;
   const p = infos.find((x) => x.id === id);
   if (act === "perm" && id) {
     abertoPerm = abertoPerm === id ? null : id;
@@ -215,7 +216,7 @@ export async function cliquePlugins(t: HTMLElement, redesenhar: () => void): Pro
     }
     redesenhar();
   } else if (act === "remover" && p) {
-    if (!(await confirmar(`Remover o plugin <b>${esc(p.nome)}</b>?\n\nOs dados dele ficam (dá para instalar de novo depois sem perder nada).`, "Remover"))) return true;
+    if (!(await confirmar(t("Remover o plugin <b>{name}</b>?\n\nOs dados dele ficam (dá para instalar de novo depois sem perder nada).", { name: esc(p.nome) }), t("Remover")))) return true;
     try {
       await desregistrar(p.id);
       await invoke("plugin_remover", { id: p.id });
@@ -231,10 +232,13 @@ export async function cliquePlugins(t: HTMLElement, redesenhar: () => void): Pro
       const m = await invoke<PluginInfo>("plugin_ver_pasta", { pasta });
       const ja = infos.find((x) => x.id === m.id && x.instalado);
       const ok = await confirmar(
-        `Instalar <b>${esc(m.nome)}</b> v${esc(m.versao)}${m.autor ? ` de <b>${esc(m.autor)}</b>` : ""}?${ja ? " (substitui o instalado)" : ""}` +
+        t("Instalar <b>{name}</b> v{version}", { name: esc(m.nome), version: esc(m.versao) }) +
+          (m.autor ? t(" de <b>{author}</b>", { author: esc(m.autor) }) : "") +
+          "?" +
+          (ja ? t(" (substitui o instalado)") : "") +
           `\n\n${permissoesHtml(m.permissoes)}` +
-          `\n\nO plugin roda junto com o Coliseu: instale só se confia em quem fez.`,
-        "Instalar",
+          `\n\n${t("O plugin roda junto com o Coliseu: instale só se confia em quem fez.")}`,
+        t("Instalar"),
       );
       if (!ok) return true;
       if (ja) await desregistrar(m.id);

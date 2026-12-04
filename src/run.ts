@@ -85,17 +85,25 @@ const alternar = () => rhost?.setView(rhost.view() === "run" ? "terms" : "run");
 /** Recurso "Janelas" (docs/RECURSOS_SPEC.md). */
 export const recursoJanelas: Recurso = {
   id: "janelas",
-  nome: "Janelas",
-  descricao: "Terminais por projeto para deixar dev server, docker e migrations rodando.",
+  get nome() {
+    return t("Janelas");
+  },
+  get descricao() {
+    return t("Terminais por projeto para deixar dev server, docker e migrations rodando.");
+  },
   icone: "terminal",
   disponivel: () => !!api.native && !!api.procsStatus,
   nav: {
-    rotulo: "Janelas",
+    get rotulo() {
+      return t("Janelas");
+    },
     icone: "terminal",
-    titulo: "Janelas do projeto (Ctrl+Shift+L)",
+    get titulo() {
+      return t("Janelas do projeto (Ctrl+Shift+L)");
+    },
     extra: () => {
       const n = runningCount();
-      return n ? `<b class="pill s-done" title="rodando algo">${n}</b>` : "";
+      return n ? `<b class="pill s-done" title="${t("rodando algo")}">${n}</b>` : "";
     },
     ativo: () => rhost?.view() === "run",
     abrir: alternar,
@@ -122,9 +130,9 @@ export const recursoJanelas: Recurso = {
       const uma = vivos.length === 1;
       const r = await h.escolher(
         uma
-          ? `A janela ${nomes} está rodando. Ela continua em segundo plano e volta quando você ligar as Janelas de novo.`
-          : `${vivos.length} janelas estão rodando (${nomes}). Elas continuam em segundo plano e voltam quando você ligar as Janelas de novo.`,
-        ["Desligar", "Parar e desligar", "Cancelar"],
+          ? t("A janela {nomes} está rodando. Ela continua em segundo plano e volta quando você ligar as Janelas de novo.", { nomes })
+          : t("{n} janelas estão rodando ({nomes}). Elas continuam em segundo plano e voltam quando você ligar as Janelas de novo.", { n: vivos.length, nomes }),
+        [t("Desligar"), t("Parar e desligar"), t("Cancelar")],
       );
       if (r < 0 || r === 2) return false;
       if (r === 1) vivos.forEach((p) => api.procStop!(p.id));

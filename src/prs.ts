@@ -74,17 +74,25 @@ const alternar = () => rhost?.setView(rhost.view() === "prs" ? "terms" : "prs");
 /** Recurso "Pull requests" (docs/RECURSOS_SPEC.md). */
 export const recursoPrs: Recurso = {
   id: "prs",
-  nome: "Pull requests",
-  descricao: "Suas PRs abertas no GitHub, com o que está esperando você e avisos de mudança.",
+  get nome() {
+    return t("Pull requests");
+  },
+  get descricao() {
+    return t("Suas PRs abertas no GitHub, com o que está esperando você e avisos de mudança.");
+  },
   icone: "pr",
   disponivel: () => true,
   nav: {
-    rotulo: "Pull requests",
+    get rotulo() {
+      return t("Pull requests");
+    },
     icone: "pr",
-    titulo: "Pull requests (Ctrl+Shift+P)",
+    get titulo() {
+      return t("Pull requests (Ctrl+Shift+P)");
+    },
     extra: () => {
       const w = waitingCount();
-      return `${w ? `<b class="pill s-waiting" title="aguardando você">${w}</b>` : ""}<span class="num">${totalCount() || ""}</span>`;
+      return `${w ? `<b class="pill s-waiting" title="${t("aguardando você")}">${w}</b>` : ""}<span class="num">${totalCount() || ""}</span>`;
     },
     ativo: () => rhost?.view() === "prs",
     abrir: alternar,

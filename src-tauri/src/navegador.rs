@@ -201,7 +201,7 @@ pub fn regra_instalar() -> Result<(), String> {
     if fs::read_to_string(&p).is_ok_and(|s| s == REGRA) {
         return Ok(());
     }
-    fs::write(&p, REGRA).map_err(|e| format!("não deu para gravar {}: {e}", p.display()))
+    fs::write(&p, REGRA).map_err(|e| trf("não deu para gravar {path}: {error}", &[("path", &p.display()), ("error", &e)]))
 }
 
 /// Tira a regra e lembra disso, para não voltar ao abrir o app.

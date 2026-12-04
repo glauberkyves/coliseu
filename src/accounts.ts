@@ -504,7 +504,9 @@ let codexTimer = 0;
 export const recursoCodex: Recurso = {
   id: "codex",
   nome: "Codex",
-  descricao: "Plano e uso (5h e semanal) do Codex no rodapé e na janela de contas.",
+  get descricao() {
+    return t("Plano e uso (5h e semanal) do Codex no rodapé e na janela de contas.");
+  },
   icone: "code",
   disponivel: () => true,
   rodape: () =>

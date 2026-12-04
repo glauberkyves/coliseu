@@ -315,9 +315,11 @@ async function editGroup(g?: Group) {
     const nb = (await api.notesGet?.(g.id).catch(() => null)) as { pages?: unknown[] } | null;
     const n = nb?.pages?.length ?? 0;
     if (n) {
-      const notas = n === 1 ? "1 página de notas, que será apagada" : `${n} páginas de notas, que serão apagadas`;
-      const msg = `O grupo <b>${esc(g.name)}</b> tem ${notas} junto. Remover mesmo assim?`;
-      if ((await choiceDialog(msg, ["Remover", "Cancelar"])) !== 0) return;
+      const msg =
+        n === 1
+          ? t("O grupo <b>{name}</b> tem 1 página de notas, que será apagada junto. Remover mesmo assim?", { name: esc(g.name) })
+          : t("O grupo <b>{name}</b> tem {n} páginas de notas, que serão apagadas junto. Remover mesmo assim?", { name: esc(g.name), n });
+      if ((await choiceDialog(msg, [t("Remover"), t("Cancelar")])) !== 0) return;
     }
     try {
       cfg = await api.groupDelete(g.id);
@@ -355,11 +357,11 @@ const termAccounts = () => new Map(cfg.terminals.map((t) => [t.id, t.account ?? 
 function warnAccountMoved(before: Map<string, string | null>) {
   const moved = cfg.terminals.filter((t) => before.has(t.id) && before.get(t.id) !== (t.account ?? null));
   if (!moved.length) return;
-  const n = moved.length === 1 ? "1 terminal" : `${moved.length} terminais`;
+  const n = moved.length === 1 ? t("1 terminal") : t("{n} terminais", { n: moved.length });
   const open = moved.filter((t) => status[t.id]?.claude);
-  if (!open.length) return toast(`Conta aplicada a ${n}. Vale no próximo claude aberto.`);
+  if (!open.length) return toast(t("Conta aplicada a {n}. Vale no próximo claude aberto.", { n }));
   const names = open.map((t) => cleanTitle(status[t.id]) || t.title).join(", ");
-  toast(`Conta aplicada a ${n}. O claude já aberto em ${names} segue na conta antiga até reiniciar (/exit e claude --resume).`, 10_000);
+  toast(t("Conta aplicada a {n}. O claude já aberto em {names} segue na conta antiga até reiniciar (/exit e claude --resume).", { n, names }), 10_000);
 }
 
 async function chooseTermAccount(tid: string) {
@@ -865,11 +867,11 @@ function renderTabs() {
 /** Botões da barra de abas: os fixos e os dos recursos ligados, pela ordem. */
 function toolbarButtons() {
   const fixos: [number, string][] = [
-    [20, api.pickImages && !MOBILE ? `<button class="icon" data-act="image" title="Adicionar imagem (ou cole com ${IS_MAC ? "⌘V" : "Ctrl+Shift+V"})">${icon("image", 15)}</button>` : ""],
+    [20, api.pickImages && !MOBILE ? `<button class="icon" data-act="image" title="${t("Adicionar imagem (ou cole com {key})", { key: IS_MAC ? "⌘V" : "Ctrl+Shift+V" })}">${icon("image", 15)}</button>` : ""],
     [30, micButton()],
-    [50, `<button class="icon" data-act="search" title="Buscar no terminal (Ctrl+Shift+F)">${icon("search", 15)}</button>`],
-    [60, `<button class="icon" data-act="split-row" title="Dividir lado a lado (Ctrl+Shift+D)">${icon("splitRight", 15)}</button>`],
-    [70, `<button class="icon" data-act="split-col" title="Dividir em cima/baixo (Ctrl+Shift+E)">${icon("splitDown", 15)}</button>`],
+    [50, `<button class="icon" data-act="search" title="${t("Buscar no terminal (Ctrl+Shift+F)")}">${icon("search", 15)}</button>`],
+    [60, `<button class="icon" data-act="split-row" title="${t("Dividir lado a lado (Ctrl+Shift+D)")}">${icon("splitRight", 15)}</button>`],
+    [70, `<button class="icon" data-act="split-col" title="${t("Dividir em cima/baixo (Ctrl+Shift+E)")}">${icon("splitDown", 15)}</button>`],
   ];
   const dosRecursos = ativos().flatMap((r): [number, string][] => (r.botao ? [[r.botao.ordem, r.botao.html()]] : []));
   return [...fixos, ...dosRecursos]
@@ -1911,7 +1913,7 @@ async function boot() {
             placeTerminal(t, gid);
             setTimeout(() => api.termInput(t.id, `${cmd}\r`), 400);
           })
-          .catch((e) => toast(`Erro ao criar terminal: ${e}`));
+          .catch((e) => toast(t("Erro ao criar terminal: {error}", { error: String(e) })));
       },
     });
     initNotes({
@@ -1966,8 +1968,12 @@ async function boot() {
 /** Modo chat: só o botão Chat ⇄ Terminal e o item do menu (chats abertos seguem até voltar). */
 const recursoChat: Recurso = {
   id: "chat",
-  nome: "Modo chat",
-  descricao: "Conversa com o Claude em formato de chat, no lugar do terminal (botão Chat ⇄ Terminal).",
+  get nome() {
+    return t("Modo chat");
+  },
+  get descricao() {
+    return t("Conversa com o Claude em formato de chat, no lugar do terminal (botão Chat ⇄ Terminal).");
+  },
   icone: "message",
   disponivel: () => !MOBILE,
   botao: {
@@ -1986,8 +1992,12 @@ const recursoChat: Recurso = {
 /** Navegador: o 🌐 nos terminais e a aba nas Configurações; o backend para de ler a conversa. */
 const recursoNavegador: Recurso = {
   id: "navegador",
-  nome: "Navegador",
-  descricao: "Mostra quando o Claude está mexendo no navegador (Chrome DevTools ou extensão) e ajuda a ligar.",
+  get nome() {
+    return t("Navegador");
+  },
+  get descricao() {
+    return t("Mostra quando o Claude está mexendo no navegador (Chrome DevTools ou extensão) e ajuda a ligar.");
+  },
   icone: "globe",
   disponivel: () => !!api.native,
   ligar() {},

@@ -478,8 +478,8 @@ export const tauriTransport: Transport = {
   pickImages: async () => {
     const r = await openDialog({
       multiple: true,
-      title: "Escolha as imagens",
-      filters: [{ name: "Imagens", extensions: ["png", "jpg", "jpeg", "gif", "webp", "heic", "bmp", "tiff"] }],
+      title: t("Escolha as imagens"),
+      filters: [{ name: t("Imagens"), extensions: ["png", "jpg", "jpeg", "gif", "webp", "heic", "bmp", "tiff"] }],
     });
     return Array.isArray(r) ? r : typeof r === "string" ? [r] : [];
   },
@@ -501,7 +501,7 @@ export const tauriTransport: Transport = {
   pickFolder: async (start) => {
     const hm = (await homeDir().catch(() => "")).replace(/\/+$/, "");
     const from = start?.trim().startsWith("~") && hm ? hm + start.trim().slice(1) : start?.trim() || hm || undefined;
-    const r = await openDialog({ directory: true, multiple: false, defaultPath: from, title: "Escolha a pasta do grupo" });
+    const r = await openDialog({ directory: true, multiple: false, defaultPath: from, title: t("Escolha a pasta do grupo") });
     if (typeof r !== "string") return null;
     // Dentro da pasta pessoal vira ~/… (o grupo continua valendo se o HOME mudar de nome).
     return hm && (r === hm || r.startsWith(hm + "/")) ? "~" + r.slice(hm.length) : r;
@@ -714,7 +714,7 @@ function createWsTransport(): Transport {
         return await navigator.clipboard.readText();
       } catch {
         // Sem HTTPS o navegador bloqueia a leitura: o usuário cola num prompt.
-        return window.prompt("Cole aqui (toque longo → Colar):") ?? "";
+        return window.prompt(t("Cole aqui (toque longo → Colar):")) ?? "";
       }
     },
     clipboardWrite: async (text) => {
