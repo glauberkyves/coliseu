@@ -1863,3 +1863,9 @@ button.icon.voz.rec, button.icon.vivo.rec { color: var(--accent); animation: voz
 .fx-drag-ghost { position: fixed; left: 0; top: 0; z-index: 1000; pointer-events: none; display: inline-flex; align-items: center; gap: 6px; max-width: 260px; padding: 5px 10px; border-radius: 6px; background: var(--surface-3); border: 1px solid var(--accent); color: var(--text); font-size: 12px; box-shadow: 0 8px 24px rgba(0, 0, 0, .35); }
 .fx-drag-ghost span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 body.fx-dragging, body.fx-dragging * { cursor: grabbing !important; user-select: none; }
+
+.term.reordering { opacity: .45; }
+.term.drop-before { box-shadow: inset 0 2px 0 var(--accent); }
+.term.drop-after { box-shadow: inset 0 -2px 0 var(--accent); }
+.group-head.drop-into { box-shadow: inset 0 -2px 0 var(--accent); }
+body.term-dragging, body.term-dragging * { cursor: grabbing !important; user-select: none; }

@@ -429,6 +429,27 @@ fn term_update(st: State<AppState>, id: String, title: Option<String>, group_id:
 }
 
 #[tauri::command]
+fn term_move(st: State<AppState>, id: String, group_id: String, before: Option<String>) -> Config {
+    let mut cfg = st.cfg.lock();
+    move_terminal(&mut cfg.terminals, &id, &group_id, before.as_deref());
+    persist(&cfg);
+    cfg.clone()
+}
+
+/// Tira o terminal `id` da lista e o põe no grupo `group_id`, antes de `before`
+/// (ou depois do último terminal do grupo, se `before` não vier ou não existir).
+fn move_terminal(terms: &mut Vec<Terminal>, id: &str, group_id: &str, before: Option<&str>) {
+    let Some(i) = terms.iter().position(|t| t.id == id) else { return };
+    let mut t = terms.remove(i);
+    t.group_id = group_id.to_owned();
+    let at = before
+        .and_then(|b| terms.iter().position(|x| x.id == b))
+        .or_else(|| terms.iter().rposition(|x| x.group_id == group_id).map(|p| p + 1))
+        .unwrap_or(terms.len());
+    terms.insert(at, t);
+}
+
+#[tauri::command]
 fn layout_save(st: State<AppState>, layout: serde_json::Value) {
     let mut cfg = st.cfg.lock();
     cfg.layout = layout;
@@ -1248,6 +1269,7 @@ pub fn run() {
             term_claim,
             term_kill,
             term_update,
+            term_move,
             layout_save,
             settings_save,
             shells_list,
@@ -1362,6 +1384,39 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn ordem(ts: &[Terminal]) -> Vec<String> {
+        ts.iter().map(|t| format!("{}:{}", t.group_id, t.id)).collect()
+    }
+
+    #[test]
+    fn mover_terminal_reordena_e_troca_de_grupo() {
+        let base = || vec![term("a", "g1", None), term("b", "g1", None), term("c", "g1", None), term("x", "g2", None)];
+        // Para cima, no mesmo grupo.
+        let mut ts = base();
+        move_terminal(&mut ts, "c", "g1", Some("a"));
+        assert_eq!(ordem(&ts), ["g1:c", "g1:a", "g1:b", "g2:x"]);
+        // Para o fim do grupo (before = None).
+        let mut ts = base();
+        move_terminal(&mut ts, "a", "g1", None);
+        assert_eq!(ordem(&ts), ["g1:b", "g1:c", "g1:a", "g2:x"]);
+        // Para outro grupo, antes de um terminal dele.
+        let mut ts = base();
+        move_terminal(&mut ts, "b", "g2", Some("x"));
+        assert_eq!(ordem(&ts), ["g1:a", "g1:c", "g2:b", "g2:x"]);
+        // Para um grupo vazio: vai para o fim da lista.
+        let mut ts = base();
+        move_terminal(&mut ts, "a", "g3", None);
+        assert_eq!(ordem(&ts), ["g1:b", "g1:c", "g2:x", "g3:a"]);
+        // `before` que não existe mais: fim do grupo.
+        let mut ts = base();
+        move_terminal(&mut ts, "x", "g1", Some("sumiu"));
+        assert_eq!(ordem(&ts), ["g1:a", "g1:b", "g1:c", "g2:x"].map(|s| s.replace("g2:x", "g1:x")));
+        // Terminal inexistente: nada muda.
+        let mut ts = base();
+        move_terminal(&mut ts, "nao-existe", "g1", None);
+        assert_eq!(ordem(&ts), ordem(&base()));
+    }
 
     fn term(id: &str, group: &str, account: Option<&str>) -> Terminal {
         Terminal {
