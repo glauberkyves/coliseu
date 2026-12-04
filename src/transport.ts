@@ -409,7 +409,8 @@ export interface UpdateProgress {
 
 export type FileDrop =
   | { type: "over"; x: number; y: number }
-  | { type: "drop"; x: number; y: number; paths: string[] }
+  /** `interno`: veio do painel Arquivos (caminho real do projeto, nunca um temporário a copiar). */
+  | { type: "drop"; x: number; y: number; paths: string[]; interno?: boolean }
   | { type: "leave" };
 
 const toBytes = (d: unknown): Uint8Array =>
