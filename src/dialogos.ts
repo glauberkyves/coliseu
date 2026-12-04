@@ -1,5 +1,6 @@
 // Diálogos do próprio app. O confirm()/alert() nativo não aparece no app do
 // Linux (WebKitGTK): o confirm() devolve "sim" sem perguntar nada.
+import { t } from "./i18n";
 import { esc } from "./labels";
 
 /** Diálogo com botões (o primeiro é o principal); devolve o índice escolhido ou -1 (Esc). */
@@ -28,8 +29,8 @@ export function escolher(html: string, botoes: string[]): Promise<number> {
 }
 
 /** Pergunta sim/não. `html` já escapado; quebras de linha viram parágrafos. */
-export async function confirmar(html: string, ok = "Confirmar"): Promise<boolean> {
-  return (await escolher(html.replace(/\n\n/g, "</p><p>"), [ok, "Cancelar"])) === 0;
+export async function confirmar(html: string, ok = t("Confirmar")): Promise<boolean> {
+  return (await escolher(html.replace(/\n\n/g, "</p><p>"), [ok, t("Cancelar")])) === 0;
 }
 
 /** Aviso com um botão OK (no lugar do alert()). `texto` sem HTML. */

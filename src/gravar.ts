@@ -6,6 +6,7 @@ import "@fontsource-variable/inter";
 import { invoke } from "@tauri-apps/api/core";
 import { emit, listen } from "@tauri-apps/api/event";
 import { AppWindow, Eye, Monitor, SquareDashed, X, createElement } from "lucide";
+import { t } from "./i18n";
 
 type Ret = { x: number; y: number; w: number; h: number };
 type Modo = "selecao" | "tela" | "janela";
@@ -72,14 +73,14 @@ function painelHtml() {
   const modo = (m: Modo, icone: string, nome: string) =>
     `<button class="modo" data-modo="${m}" type="button">${icone}<span>${nome}</span></button>`;
   const botao = info.escolher
-    ? `<button class="usar" data-a="iniciar" type="button" title="Enter">${svg(Eye, 18)}<span>Ver esta área</span></button>`
-    : `<button class="rec" data-a="iniciar" type="button" title="Começar a gravar (Enter)"><i></i></button>`;
-  return `<div class="painel" role="dialog" aria-label="${info.escolher ? "O que o Claude vai ver" : "Gravar etapas"}">
-    <button class="fechar" data-a="cancelar" type="button" title="Cancelar (Esc)">${svg(X, 18)}</button>
+    ? `<button class="usar" data-a="iniciar" type="button" title="Enter">${svg(Eye, 18)}<span>${t("Ver esta área")}</span></button>`
+    : `<button class="rec" data-a="iniciar" type="button" title="${t("Começar a gravar (Enter)")}"><i></i></button>`;
+  return `<div class="painel" role="dialog" aria-label="${info.escolher ? t("O que o Claude vai ver") : t("Gravar etapas")}">
+    <button class="fechar" data-a="cancelar" type="button" title="${t("Cancelar (Esc)")}">${svg(X, 18)}</button>
     <div class="modos">
-      ${modo("selecao", svg(SquareDashed), "Seleção")}
-      ${modo("tela", svg(Monitor), "Tela")}
-      ${modo("janela", svg(AppWindow), "Janela")}
+      ${modo("selecao", svg(SquareDashed), t("Seleção"))}
+      ${modo("tela", svg(Monitor), t("Tela"))}
+      ${modo("janela", svg(AppWindow), t("Janela"))}
     </div>
     <div class="rodape">
       <p class="dica"></p>
@@ -90,13 +91,13 @@ function painelHtml() {
 
 function dica() {
   if (info.escolher) {
-    if (est.modo === "janela") return "O Claude vê a janela em foco quando você termina de falar.";
-    if (est.modo === "tela") return est.ret ? "Tela escolhida. Clique em outra para trocar." : "Clique na tela que o Claude vai ver.";
-    return est.ret ? `Área de ${est.ret.w} × ${est.ret.h}. Arraste de novo para mudar.` : "Arraste para escolher o que o Claude vai ver.";
+    if (est.modo === "janela") return t("O Claude vê a janela em foco quando você termina de falar.");
+    if (est.modo === "tela") return est.ret ? t("Tela escolhida. Clique em outra para trocar.") : t("Clique na tela que o Claude vai ver.");
+    return est.ret ? t("Área de {w} × {h}. Arraste de novo para mudar.", { w: est.ret.w, h: est.ret.h }) : t("Arraste para escolher o que o Claude vai ver.");
   }
-  if (est.modo === "janela") return "Grava a janela em foco e acompanha quando você trocar de janela.";
-  if (est.modo === "tela") return est.ret ? "Tela escolhida. Clique em outra para trocar." : "Clique na tela que quer gravar.";
-  return est.ret ? `Área de ${est.ret.w} × ${est.ret.h}. Arraste de novo para mudar.` : "Arraste para escolher a área, em qualquer tela.";
+  if (est.modo === "janela") return t("Grava a janela em foco e acompanha quando você trocar de janela.");
+  if (est.modo === "tela") return est.ret ? t("Tela escolhida. Clique em outra para trocar.") : t("Clique na tela que quer gravar.");
+  return est.ret ? t("Área de {w} × {h}. Arraste de novo para mudar.", { w: est.ret.w, h: est.ret.h }) : t("Arraste para escolher a área, em qualquer tela.");
 }
 
 const pronto = () => est.modo === "janela" || !!est.ret;

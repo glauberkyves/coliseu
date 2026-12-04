@@ -6,6 +6,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { open as abrirDialogo } from "@tauri-apps/plugin-dialog";
 import { avisar, confirmar, escolher } from "./dialogos";
+import { localized, t } from "./i18n";
 import { avisoEspera, limparParaFala, LIMITE_PADRAO } from "./fala";
 import { icon } from "./icons";
 import { esc, WAITING_LABEL } from "./labels";
@@ -16,12 +17,12 @@ import { alternarVivo, ligarVivo, vivoTerminal } from "./vivo";
 
 export const VOZ_PADRAO = "pt_BR-faber-medium";
 /** Velocidade (length_scale do Piper: maior = mais lenta). */
-export const RITMOS: [number, string][] = [
-  [0.9, "Rápida"],
-  [1.0, "Normal"],
-  [1.12, "Calma"],
-  [1.25, "Lenta"],
-];
+export const RITMOS: [number, string][] = localized(() => [
+  [0.9, t("Rápida")],
+  [1.0, t("Normal")],
+  [1.12, t("Calma")],
+  [1.25, t("Lenta")],
+]);
 const SISTEMA = "sistema";
 const FRASE_TESTE = "Boa tarde. Terminei de rodar os testes: dois falharam no cálculo do frete. Quer que eu corrija?";
 
@@ -96,11 +97,11 @@ function botao() {
   if (!id || !h.status()[id]?.claude) return "";
   const vivo = vivoTerminal();
   const bVivo = `<button class="icon vivo ${vivo ? "on rec" : ""}" data-act="vivo" title="${
-    vivo ? "Encerrar o modo ao vivo (Ctrl+Alt+Espaço)" : "Modo ao vivo: falar com o Claude (Ctrl+Alt+Espaço)"
+    vivo ? t("Encerrar o modo ao vivo (Ctrl+Alt+Espaço)") : t("Modo ao vivo: falar com o Claude (Ctrl+Alt+Espaço)")
   }">${icon("audioLines", 15)}</button>`;
   const aqui = falando && falandoTerm === id;
   const on = lendo.has(id);
-  const titulo = aqui ? "Parar a leitura" : on ? "Parar de ler as respostas deste terminal" : "Ler as respostas deste terminal em voz alta";
+  const titulo = aqui ? t("Parar a leitura") : on ? t("Parar de ler as respostas deste terminal") : t("Ler as respostas deste terminal em voz alta");
   return `${bVivo}<button class="icon voz ${on ? "on" : ""} ${aqui ? "rec" : ""}" data-act="voz-ler" title="${titulo}">${icon(on ? "volume" : "volumeOff", 15)}</button>`;
 }
 
@@ -115,7 +116,7 @@ function alternar() {
     if (falandoTerm === id) parar();
   } else {
     lendo.add(id);
-    h.toast("As respostas deste terminal serão lidas em voz alta.", 3000);
+    h.toast(t("As respostas deste terminal serão lidas em voz alta."), 3000);
   }
   h.render();
 }
@@ -178,37 +179,42 @@ async function antesDeLigar(): Promise<boolean> {
   try {
     e = await estado();
   } catch (err) {
-    await avisar(`Não deu para ver a voz: ${err}`);
+    await avisar(t("Não deu para ver a voz: {error}", { error: String(err) }));
     return false;
   }
   const voz = vozAtual();
   const faltaMotor = !e.motor && voz !== SISTEMA;
   const faltaVoz = voz !== SISTEMA && !e.vozes.some((v) => v.id === voz);
   if (!faltaMotor && !faltaVoz) return true;
-  const itens = [faltaMotor ? (e.motorVelho ? "a versão nova do motor de voz (~25 MB)" : "o motor de voz (~25 MB)") : "", faltaVoz ? `a voz <b>${esc(voz)}</b> (~63 MB)` : ""].filter(Boolean);
+  const itens = [faltaMotor ? (e.motorVelho ? t("a versão nova do motor de voz (~25 MB)") : t("o motor de voz (~25 MB)")) : "", faltaVoz ? t("a voz <b>{name}</b> (~63 MB)", { name: esc(voz) }) : ""].filter(Boolean);
   const ok = await confirmar(
-    `<b>Baixar a voz?</b><br>Para falar as respostas, o Coliseu precisa baixar ${itens.join(" e ")}. ` +
-      `Fica em <code>~/.local/share/coliseu/voz</code> e roda só nesta máquina: nada do que é falado sai daqui.`,
-    "Baixar",
+    t("<b>Baixar a voz?</b><br>Para falar as respostas, o Coliseu precisa baixar {itens}.", { itens: itens.join(t(" e ")) }) +
+      " " +
+      t("Fica em <code>~/.local/share/coliseu/voz</code> e roda só nesta máquina: nada do que é falado sai daqui."),
+    t("Baixar"),
   );
   if (!ok) return false;
   try {
-    await baixarComProgresso("Baixando", [
-      ...(faltaMotor ? [{ item: "motor", nome: "motor de voz", fazer: () => invoke("voz_instalar_motor") }] : []),
+    await baixarComProgresso(t("Baixando"), [
+      ...(faltaMotor ? [{ item: "motor", nome: t("motor de voz"), fazer: () => invoke("voz_instalar_motor") }] : []),
       ...(faltaVoz ? [{ item: voz, nome: voz, fazer: () => invoke("voz_instalar", { id: voz }) }] : []),
     ]);
   } catch (err) {
-    await avisar(`Não deu para baixar a voz: ${err}`);
+    await avisar(t("Não deu para baixar a voz: {error}", { error: String(err) }));
     return false;
   }
-  h?.toast("Voz pronta. Use o 🔊 na barra de abas para ouvir as respostas de um terminal.", 6000);
+  h?.toast(t("Voz pronta. Use o 🔊 na barra de abas para ouvir as respostas de um terminal."), 6000);
   return true;
 }
 
 export const recursoVoz: Recurso = {
   id: "voz",
-  nome: "Voz",
-  descricao: "Lê em voz alta as respostas do Claude (🔊) e o modo ao vivo: você fala, ele responde em voz (Ctrl+Alt+Espaço). Roda na sua máquina, sem custo.",
+  get nome() {
+    return t("Voz");
+  },
+  get descricao() {
+    return t("Lê em voz alta as respostas do Claude (🔊) e o modo ao vivo: você fala, ele responde em voz (Ctrl+Alt+Espaço). Roda na sua máquina, sem custo.");
+  },
   icone: "volume",
   padrao: false,
   disponivel: () => !!api.native && noLinux(),
@@ -252,7 +258,7 @@ export const recursoVoz: Recurso = {
 const ritmoSelect = (voz: string) => {
   const atual = escalaDe(voz);
   const opcoes = RITMOS.some(([v]) => Math.abs(v - atual) < 1e-6) ? RITMOS : [...RITMOS, [atual, `${atual}`] as [number, string]];
-  return `<select data-voz-ritmo="${esc(voz)}" title="Velocidade">${opcoes
+  return `<select data-voz-ritmo="${esc(voz)}" title="${t("Velocidade")}">${opcoes
     .map(([v, n]) => `<option value="${v}" ${Math.abs(v - atual) < 1e-6 ? "selected" : ""}>${n}</option>`)
     .join("")}</select>`;
 };
@@ -263,7 +269,7 @@ function linhaVoz(id: string, titulo: string, detalhe: string, extras: string) {
     <label class="voz-nome"><input type="radio" name="voz-ativa" data-voz-ativa="${esc(id)}" ${on ? "checked" : ""} />
       <span class="tl"><b>${esc(titulo)}</b><small>${esc(detalhe)}</small></span></label>
     <span class="voz-acoes">${ritmoSelect(id)}
-      <button class="btn sm" data-voz-ouvir="${esc(id)}" title="Ouvir uma frase">${icon("play", 13)} Ouvir</button>${extras}</span>
+      <button class="btn sm" data-voz-ouvir="${esc(id)}" title="${t("Ouvir uma frase")}">${icon("play", 13)} ${t("Ouvir")}</button>${extras}</span>
   </div>`;
 }
 
@@ -274,45 +280,45 @@ function htmlVoz(e: EstadoVoz, catalogo: VozCatalogo[] | null, idioma: string) {
       linhaVoz(
         v.id,
         v.id,
-        `${v.idioma || "idioma ?"} · ${mb(v.tamanho)}`,
-        `${v.ficha ? `<button class="btn sm" data-voz-ficha="${esc(v.id)}" title="Licença e origem (MODEL_CARD)">Ficha</button>` : ""}
-         <button class="icon-btn" data-voz-remover="${esc(v.id)}" title="Remover esta voz" ${vozAtual() === v.id ? "disabled" : ""}>${icon("trash", 14)}</button>`,
+        `${v.idioma || t("idioma ?")} · ${mb(v.tamanho)}`,
+        `${v.ficha ? `<button class="btn sm" data-voz-ficha="${esc(v.id)}" title="${t("Licença e origem (MODEL_CARD)")}">${t("Ficha")}</button>` : ""}
+         <button class="icon-btn" data-voz-remover="${esc(v.id)}" title="${t("Remover esta voz")}" ${vozAtual() === v.id ? "disabled" : ""}>${icon("trash", 14)}</button>`,
       ),
     )
     .join("");
-  const sistema = e.sistema ? linhaVoz(SISTEMA, "Voz do sistema", "speech-dispatcher (spd-say) · robótica, sem download", "") : "";
+  const sistema = e.sistema ? linhaVoz(SISTEMA, t("Voz do sistema"), t("speech-dispatcher (spd-say) · robótica, sem download"), "") : "";
   const tem = new Set(e.vozes.map((v) => v.id));
   const idiomas = catalogo ? [...new Map(catalogo.map((v) => [v.idioma, v.idiomaNome])).entries()].sort((a, b) => a[1].localeCompare(b[1])) : [];
   const doIdioma = catalogo?.filter((v) => v.idioma === idioma) ?? [];
   return `
-    <h3>Voz</h3>
-    <p class="hint" style="margin:0 0 8px">O Coliseu lê as respostas do Claude com uma voz que roda nesta máquina. No terminal, ligue o 🔊 na barra de abas.</p>
-    ${audio ? `<p class="hint">Saída de som: <b>${audio}</b>.</p>` : `<p class="hint t-bad">Nenhuma saída de som respondeu (PulseAudio, PipeWire ou ALSA).</p>`}
+    <h3>${t("Voz")}</h3>
+    <p class="hint" style="margin:0 0 8px">${t("O Coliseu lê as respostas do Claude com uma voz que roda nesta máquina. No terminal, ligue o 🔊 na barra de abas.")}</p>
+    ${audio ? `<p class="hint">${t("Saída de som: <b>{audio}</b>.", { audio })}</p>` : `<p class="hint t-bad">${t("Nenhuma saída de som respondeu (PulseAudio, PipeWire ou ALSA).")}</p>`}
     ${
       e.motor
         ? ""
-        : `<p class="hint t-bad">${e.motorVelho ? "O motor de voz precisa ser atualizado." : "O motor de voz não está instalado."}
-           <button class="btn sm" data-voz-motor>Baixar o motor (~25 MB)</button></p>`
+        : `<p class="hint t-bad">${e.motorVelho ? t("O motor de voz precisa ser atualizado.") : t("O motor de voz não está instalado.")}
+           <button class="btn sm" data-voz-motor>${t("Baixar o motor (~25 MB)")}</button></p>`
     }
-    <div class="field"><div class="label">Vozes instaladas</div>
-      <div class="group-box voz-lista">${instaladas || `<p class="hint">Nenhuma voz baixada.</p>`}${sistema}</div></div>
-    <div class="field"><div class="label">Mais vozes</div>
+    <div class="field"><div class="label">${t("Vozes instaladas")}</div>
+      <div class="group-box voz-lista">${instaladas || `<p class="hint">${t("Nenhuma voz baixada.")}</p>`}${sistema}</div></div>
+    <div class="field"><div class="label">${t("Mais vozes")}</div>
       ${
         catalogo
-          ? `<label style="width:260px"><span class="label">Idioma</span><select data-voz-idioma>${idiomas
+          ? `<label style="width:260px"><span class="label">${t("Idioma")}</span><select data-voz-idioma>${idiomas
               .map(([c, n]) => `<option value="${esc(c)}" ${c === idioma ? "selected" : ""}>${esc(n)}</option>`)
               .join("")}</select></label>
              <div class="group-box voz-lista">${doIdioma
                .map(
-                 (v) => `<div class="row voz-linha"><span class="tl"><b>${esc(v.id)}</b><small>qualidade ${esc(v.qualidade)} · ${mb(v.tamanho)}</small></span>
-                   <span class="voz-acoes">${tem.has(v.id) ? `<small>instalada</small>` : `<button class="btn sm" data-voz-baixar="${esc(v.id)}">Baixar</button>`}</span></div>`,
+                 (v) => `<div class="row voz-linha"><span class="tl"><b>${esc(v.id)}</b><small>${t("qualidade {q}", { q: esc(v.qualidade) })} · ${mb(v.tamanho)}</small></span>
+                   <span class="voz-acoes">${tem.has(v.id) ? `<small>${t("instalada")}</small>` : `<button class="btn sm" data-voz-baixar="${esc(v.id)}">${t("Baixar")}</button>`}</span></div>`,
                )
                .join("")}</div>
-             <p class="hint">Do repositório oficial do Piper. Cada voz tem a sua licença: veja a <b>Ficha</b> depois de baixar.</p>`
-          : `<button class="btn" data-voz-catalogo>Ver o catálogo de vozes</button>`
+             <p class="hint">${t("Do repositório oficial do Piper. Cada voz tem a sua licença: veja a <b>Ficha</b> depois de baixar.")}</p>`
+          : `<button class="btn" data-voz-catalogo>${t("Ver o catálogo de vozes")}</button>`
       }
-      <button class="btn" data-voz-arquivo style="margin-top:8px">Adicionar de arquivo (.onnx)…</button>
-      <p class="hint">Vozes da comunidade ou treinadas por você: escolha o <code>.onnx</code> (o <code>.onnx.json</code> precisa estar ao lado).</p></div>
+      <button class="btn" data-voz-arquivo style="margin-top:8px">${t("Adicionar de arquivo (.onnx)…")}</button>
+      <p class="hint">${t("Vozes da comunidade ou treinadas por você: escolha o <code>.onnx</code> (o <code>.onnx.json</code> precisa estar ao lado).")}</p></div>
     <div class="field"><div class="label">Modo ao vivo</div>
       <p class="hint" style="margin:0">Você fala, o Coliseu escreve e envia ao Claude, e lê a resposta. Ligue pelo botão ao lado do 🔊 ou com <b>Ctrl+Alt+Espaço</b> de qualquer programa.
       Reconhecimento de fala: ${e.ouvido ? "<b>baixado</b> (Parakeet, ~416 MB)." : "baixa na primeira vez (Parakeet, ~416 MB)."}</p>
@@ -321,19 +327,19 @@ function htmlVoz(e: EstadoVoz, catalogo: VozCatalogo[] | null, idioma: string) {
         <input type="checkbox" data-voz-visao ${settings.voz.visaoAoIniciar ? "checked" : ""} />
         <span class="sw"></span>
       </label></div>
-    <div class="field"><label style="width:260px"><span class="label">Ler no máximo</span>
+    <div class="field"><label style="width:260px"><span class="label">${t("Ler no máximo")}</span>
       <select data-voz-limite>${[
-        [300, "300 caracteres"],
-        [600, "600 caracteres"],
-        [1200, "1.200 caracteres"],
-        [100000, "A resposta inteira"],
+        [300, t("{n} caracteres", { n: "300" })],
+        [600, t("{n} caracteres", { n: "600" })],
+        [1200, t("{n} caracteres", { n: t("1.200") })],
+        [100000, t("A resposta inteira")],
       ]
         .map(([v, n]) => `<option value="${v}" ${settings.voz.limite === v ? "selected" : ""}>${n}</option>`)
         .join("")}</select></label>
-      <p class="hint">Código vira "tem código no terminal"; links e caminhos longos são encurtados.</p></div>
-    <div class="field"><div class="label">Arquivos baixados</div>
-      <p class="hint" style="margin:0 0 8px">${mb(e.ocupado)} em <code>~/.local/share/coliseu/voz</code>.</p>
-      <button class="btn voz-perigo" data-voz-remover-tudo style="align-self:flex-start">Remover arquivos baixados</button></div>`;
+      <p class="hint">${t("Código vira \"tem código no terminal\"; links e caminhos longos são encurtados.")}</p></div>
+    <div class="field"><div class="label">${t("Arquivos baixados")}</div>
+      <p class="hint" style="margin:0 0 8px">${t("{size} em <code>~/.local/share/coliseu/voz</code>.", { size: mb(e.ocupado) })}</p>
+      <button class="btn voz-perigo" data-voz-remover-tudo style="align-self:flex-start">${t("Remover arquivos baixados")}</button></div>`;
 }
 
 /** Desenha a aba e trata os cliques (chamado ao abrir a aba "Voz"). */
@@ -344,10 +350,10 @@ export async function paginaVoz(box: HTMLElement, aoMudar: () => void) {
     try {
       box.innerHTML = htmlVoz(await estado(), catalogo, idioma);
     } catch (e) {
-      box.innerHTML = `<p class="hint t-bad">Não deu para ler a voz: ${esc(String(e))}</p>`;
+      box.innerHTML = `<p class="hint t-bad">${t("Não deu para ler a voz: {error}", { error: esc(String(e)) })}</p>`;
     }
   };
-  box.innerHTML = `<div class="hint">carregando…</div>`;
+  box.innerHTML = `<div class="hint">${t("carregando…")}</div>`;
   await desenhar();
   const ocupado = (b: HTMLButtonElement | null, t: string) => {
     if (!b) return;
@@ -375,8 +381,8 @@ export async function paginaVoz(box: HTMLElement, aoMudar: () => void) {
     }
   });
   box.addEventListener("click", async (ev) => {
-    const t = ev.target as HTMLElement;
-    const b = <T extends string>(k: T) => t.closest<HTMLButtonElement>(`[data-voz-${k}]`);
+    const alvo = ev.target as HTMLElement;
+    const b = <T extends string>(k: T) => alvo.closest<HTMLButtonElement>(`[data-voz-${k}]`);
     const ouvir = b("ouvir");
     if (ouvir) {
       void falar(FRASE_TESTE, null, ouvir.dataset.vozOuvir!);
@@ -391,13 +397,13 @@ export async function paginaVoz(box: HTMLElement, aoMudar: () => void) {
     const rem = b("remover");
     if (rem) {
       const id = rem.dataset.vozRemover!;
-      if (!(await confirmar(`Remover a voz <b>${esc(id)}</b>?`, "Remover"))) return;
+      if (!(await confirmar(t("Remover a voz <b>{name}</b>?", { name: esc(id) }), t("Remover")))) return;
       await invoke("voz_remover", { id }).catch((e) => avisar(String(e)));
       await desenhar();
       return;
     }
     if (b("catalogo")) {
-      ocupado(b("catalogo"), "Carregando…");
+      ocupado(b("catalogo"), t("Carregando…"));
       try {
         catalogo = await invoke<VozCatalogo[]>("voz_catalogo");
       } catch (e) {
@@ -409,31 +415,31 @@ export async function paginaVoz(box: HTMLElement, aoMudar: () => void) {
     const baixar = b("baixar");
     if (baixar) {
       const id = baixar.dataset.vozBaixar!;
-      ocupado(baixar, "Baixando…");
-      await baixarComProgresso("Baixando", [{ item: id, nome: id, fazer: () => invoke("voz_instalar", { id }) }]).catch((e) => avisar(`Não deu para baixar: ${e}`));
+      ocupado(baixar, t("Baixando…"));
+      await baixarComProgresso(t("Baixando"), [{ item: id, nome: id, fazer: () => invoke("voz_instalar", { id }) }]).catch((e) => avisar(t("Não deu para baixar: {error}", { error: String(e) })));
       await desenhar();
       return;
     }
     if (b("arquivo")) {
-      const r = await abrirDialogo({ multiple: false, title: "Escolha a voz (.onnx)", filters: [{ name: "Voz do Piper", extensions: ["onnx"] }] });
+      const r = await abrirDialogo({ multiple: false, title: t("Escolha a voz (.onnx)"), filters: [{ name: t("Voz do Piper"), extensions: ["onnx"] }] });
       if (typeof r !== "string") return;
       try {
         const id = await invoke<string>("voz_adicionar", { caminho: r });
-        h?.toast(`Voz ${id} adicionada.`, 3000);
+        h?.toast(t("Voz {name} adicionada.", { name: id }), 3000);
       } catch (e) {
-        await avisar(`Não deu para adicionar: ${e}`);
+        await avisar(t("Não deu para adicionar: {error}", { error: String(e) }));
       }
       await desenhar();
       return;
     }
     if (b("motor")) {
-      ocupado(b("motor"), "Baixando…");
-      await baixarComProgresso("Baixando", [{ item: "motor", nome: "motor de voz", fazer: () => invoke("voz_instalar_motor") }]).catch((e) => avisar(`Não deu para baixar: ${e}`));
+      ocupado(b("motor"), t("Baixando…"));
+      await baixarComProgresso(t("Baixando"), [{ item: "motor", nome: t("motor de voz"), fazer: () => invoke("voz_instalar_motor") }]).catch((e) => avisar(t("Não deu para baixar: {error}", { error: String(e) })));
       await desenhar();
       return;
     }
     if (b("remover-tudo")) {
-      if (!(await confirmar("Remover o motor e todas as vozes baixadas? A voz fica desligada; ao ligar de novo, baixa outra vez.", "Remover"))) return;
+      if (!(await confirmar(t("Remover o motor e todas as vozes baixadas? A voz fica desligada; ao ligar de novo, baixa outra vez."), t("Remover")))) return;
       await invoke("voz_remover_tudo").catch((e) => avisar(String(e)));
       await definir("voz", false);
       aoMudar();

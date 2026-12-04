@@ -7,6 +7,7 @@
 //!   e fala com o core por um WebSocket (JSON-RPC + frames binários dos
 //!   terminais).
 
+use crate::i18n::{tr, trf};
 use crate::{config, pty, AppState};
 use axum::{
     body::Body,
@@ -186,7 +187,7 @@ pub fn apply(app: &AppHandle, cfg: &config::RemoteCfg) {
     let local = SocketAddr::from(([127, 0, 0, 1], cfg.port));
     let ts_addr = tailscale_ip().and_then(|ip| ip.parse::<std::net::Ipv4Addr>().ok()).map(|ip| SocketAddr::from((ip, cfg.port)));
     if ts_addr.is_none() {
-        *LAST_ERROR.lock() = Some("Tailscale não encontrado: por enquanto só nesta máquina (127.0.0.1); tentando de novo.".into());
+        *LAST_ERROR.lock() = Some(tr("Tailscale não encontrado: por enquanto só nesta máquina (127.0.0.1); tentando de novo."));
     }
     let (tx, rx) = watch::channel(false);
     *RUNNING.lock() = Some((tx, [Some(local), ts_addr].iter().flatten().map(|a| a.to_string()).collect()));
@@ -238,7 +239,7 @@ async fn serve_http(addr: SocketAddr, router: Router, mut rx: watch::Receiver<bo
                 })
                 .await;
         }
-        Err(e) => *LAST_ERROR.lock() = Some(format!("não deu para escutar em {addr}: {e}")),
+        Err(e) => *LAST_ERROR.lock() = Some(trf("não deu para escutar em {addr}: {e}", &[("addr", &addr), ("e", &e)])),
     }
 }
 
@@ -249,7 +250,7 @@ async fn serve_tailscale(addr: SocketAddr, name: Option<String>, router: Router,
             let n = n.clone();
             tokio::task::spawn_blocking(move || crate::tls::ensure(&n)).await.unwrap_or_else(|e| Err(e.to_string()))
         }
-        None => Err("HTTPS do Tailscale não está ativo (painel do Tailscale → DNS → HTTPS Certificates)".into()),
+        None => Err(tr("HTTPS do Tailscale não está ativo (painel do Tailscale → DNS → HTTPS Certificates)")),
     };
     // Ligado/desligado de novo enquanto o certificado vinha: esta geração acabou.
     if !current(epoch) {
@@ -262,7 +263,7 @@ async fn serve_tailscale(addr: SocketAddr, name: Option<String>, router: Router,
     let (name, files) = match (name, cert) {
         (Some(n), Ok(f)) => (n, f),
         (_, Err(e)) => {
-            fallback(format!("Sem HTTPS ({e}): notificações no celular não funcionam."));
+            fallback(trf("Sem HTTPS ({e}): notificações no celular não funcionam.", &[("e", &e)]));
             return serve_http(addr, router, rx).await;
         }
         (None, Ok(_)) => unreachable!(),
@@ -271,7 +272,7 @@ async fn serve_tailscale(addr: SocketAddr, name: Option<String>, router: Router,
         Ok(c) => c,
         Err(e) => {
             if current(epoch) {
-                fallback(format!("Certificado inválido ({e}): usando HTTP."));
+                fallback(trf("Certificado inválido ({e}): usando HTTP.", &[("e", &e)]));
                 return serve_http(addr, router, rx).await;
             }
             return;
@@ -306,7 +307,7 @@ async fn serve_tailscale(addr: SocketAddr, name: Option<String>, router: Router,
     });
     if let Err(e) = axum_server::bind_rustls(addr, config).handle(handle).serve(router.into_make_service()).await {
         if current(epoch) {
-            *LAST_ERROR.lock() = Some(format!("não deu para escutar em {addr}: {e}"));
+            *LAST_ERROR.lock() = Some(trf("não deu para escutar em {addr}: {e}", &[("addr", &addr), ("e", &e)]));
         }
     }
 }
@@ -318,10 +319,14 @@ fn denied_page(error: Option<&str>) -> String {
     format!(
         "<meta name='viewport' content='width=device-width,initial-scale=1'><style>html{{background:#000}}</style>\
          <div style='font-family:sans-serif;max-width:420px;margin:12vh auto;padding:0 20px;color:#eee'>\
-         <h3>Coliseu: acesso negado.</h3>{err}<p>Abra o link (ou QR code) de Configurações → Acesso pelo celular, ou cole o link aqui:</p>\
+         <h3>{title}</h3>{err}<p>{hint}</p>\
          <form onsubmit=\"var v=this.t.value.trim(),m=v.match(/[?&]t=([^&#]+)/),t=v;try{{if(m)t=decodeURIComponent(m[1])}}catch(e){{t=m[1]}}location.href='/?t='+encodeURIComponent(t);return false\">\
-         <input name='t' autocomplete='off' placeholder='link ou token' style='width:100%;font-size:16px;padding:10px;box-sizing:border-box'>\
-         <button style='margin-top:10px;font-size:16px;padding:10px 16px'>Entrar</button></form></div>"
+         <input name='t' autocomplete='off' placeholder='{placeholder}' style='width:100%;font-size:16px;padding:10px;box-sizing:border-box'>\
+         <button style='margin-top:10px;font-size:16px;padding:10px 16px'>{enter}</button></form></div>",
+        title = tr("Coliseu: acesso negado."),
+        hint = tr("Abra o link (ou QR code) de Configurações → Acesso pelo celular, ou cole o link aqui:"),
+        placeholder = tr("link ou token"),
+        enter = tr("Entrar"),
     )
 }
 
@@ -343,7 +348,7 @@ async fn asset_handler(
             return (
                 StatusCode::UNAUTHORIZED,
                 [(header::CONTENT_TYPE, "text/html; charset=utf-8")],
-                denied_page(Some("Esse link não vale mais (o token mudou). Gere o QR de novo no desktop ou cole o link novo.")),
+                denied_page(Some(&tr("Esse link não vale mais (o token mudou). Gere o QR de novo no desktop ou cole o link novo."))),
             )
                 .into_response();
         }
@@ -494,7 +499,7 @@ async fn handle(app: &AppHandle, conn_id: &str, tx: &mpsc::UnboundedSender<Messa
         "term_attach" => {
             let id: String = arg(&a, "id")?;
             if !crate::tmux::has_session(&crate::tmux::session_name(&id)) {
-                return Err("sessão não existe mais".into());
+                return Err(tr("sessão não existe mais"));
             }
             let key = format!("{id}@{conn_id}");
             let (tx_data, tx_exit, tid) = (tx.clone(), tx.clone(), id.clone());
@@ -573,7 +578,7 @@ async fn handle(app: &AppHandle, conn_id: &str, tx: &mpsc::UnboundedSender<Messa
         // O layout de abas é por aparelho (o celular guarda o seu localmente);
         // notificações nativas e acesso remoto só fazem sentido no desktop.
         "layout_save" | "notify" => Ok(Value::Null),
-        _ => Err(format!("comando não disponível remotamente: {cmd}")),
+        _ => Err(trf("comando não disponível remotamente: {cmd}", &[("cmd", &cmd)])),
     }
 }
 

@@ -1,5 +1,6 @@
 import { api, type FsEntry, type Group } from "./transport";
 import { icon, type IconName } from "./icons";
+import { onLangChange, t } from "./i18n";
 import { esc } from "./labels";
 import { syncPlan } from "./files-sync";
 import { MOBILE, type Recurso } from "./recursos";
@@ -35,7 +36,7 @@ async function load(path: string) {
     listings.set(path, await api.fsList(path));
   } catch (e) {
     listings.set(path, []);
-    host.toast(`Não deu para abrir ${path}: ${e}`);
+    host.toast(t("Não deu para abrir {path}: {error}", { path, error: String(e) }));
   } finally {
     loading.delete(path);
     renderFiles();
@@ -64,7 +65,7 @@ async function addFolder(g: Group) {
   const picked = await host.pickFolder(g.cwd);
   if (!picked) return;
   const clean = picked.replace(/\/+$/, "") || "/";
-  if (foldersOf(g).includes(clean)) return host.toast("Essa pasta já está no grupo");
+  if (foldersOf(g).includes(clean)) return host.toast(t("Essa pasta já está no grupo"));
   openGroups.add(g.id);
   expanded.add(clean);
   await host.setFolders(g.id, [...foldersOf(g), clean]);
@@ -78,8 +79,8 @@ async function removeFolder(g: Group, folder: string) {
 
 function tree(path: string, gid: string, depth: number): string {
   const items = listings.get(path);
-  if (!items) return `<div class="fx-note" style="--d:${depth}">${icon("loader", 12, "spin")} carregando…</div>`;
-  if (!items.length) return `<div class="fx-note" style="--d:${depth}">vazia</div>`;
+  if (!items) return `<div class="fx-note" style="--d:${depth}">${icon("loader", 12, "spin")} ${t("carregando…")}</div>`;
+  if (!items.length) return `<div class="fx-note" style="--d:${depth}">${t("vazia")}</div>`;
   return items
     .map((e) => {
       const open = e.dir && expanded.has(e.path);
@@ -106,7 +107,7 @@ function rootRow(f: string, gid: string) {
       <span class="fx-root-ic">${icon(open ? "folder" : "folderClosed", 13)}</span>
       <span class="fx-name">${esc(folderName(f))}</span>
       <span class="fx-parent">${esc(parentOf(f))}</span>
-      <button class="icon fx-remove" data-act="remove" title="Remover do grupo (não apaga nada)">${icon("x", 12)}</button>
+      <button class="icon fx-remove" data-act="remove" title="${t("Remover do grupo (não apaga nada)")}">${icon("x", 12)}</button>
     </div>${open ? tree(f, gid, 2) : ""}`;
 }
 
@@ -128,17 +129,17 @@ export function renderFiles() {
         ? ""
         : folders.length
           ? folders.map((f) => rootRow(f, g.id)).join("") +
-            `<button class="fx-add-row" data-act="add" data-gid="${g.id}">${icon("plus", 12)}<span>Adicionar pasta</span></button>`
+            `<button class="fx-add-row" data-act="add" data-gid="${g.id}">${icon("plus", 12)}<span>${t("Adicionar pasta")}</span></button>`
           : `<button class="fx-empty" data-act="add" data-gid="${g.id}">
               <span class="fx-empty-ic">${icon("folderClosed", 15)}</span>
-              <span class="fx-empty-txt"><b>Adicionar pasta</b><small>Escolha os projetos deste grupo</small></span>
+              <span class="fx-empty-txt"><b>${t("Adicionar pasta")}</b><small>${t("Escolha os projetos deste grupo")}</small></span>
             </button>`;
       return `<section class="fx-group ${g.id === ag ? "active" : ""}" style="--c:${g.color}">
         <div class="fx-ghead" data-gid="${g.id}">
           <span class="fx-chev">${icon(open ? "chevronDown" : "chevronRight", 12)}</span>
           <span class="dot"></span><span class="fx-gname">${esc(g.name)}</span>
           ${folders.length ? `<span class="fx-gcount">${folders.length}</span>` : ""}
-          <button class="icon fx-gadd" data-act="add" data-gid="${g.id}" title="Adicionar pasta">${icon("plus", 14)}</button>
+          <button class="icon fx-gadd" data-act="add" data-gid="${g.id}" title="${t("Adicionar pasta")}">${icon("plus", 14)}</button>
         </div>
         ${content}
       </section>`;
@@ -181,18 +182,18 @@ async function syncGroup(g: Group) {
 function menuFor(path: string, gid: string, dir: boolean, x: number, y: number, isRoot = false) {
   const items: [string, () => unknown, IconName?][] = [];
   const g = host.groups().find((x) => x.id === gid);
-  if (dir) items.push(["Novo terminal aqui", () => host.newTerminalAt(gid, path), "terminal"]);
+  if (dir) items.push([t("Novo terminal aqui"), () => host.newTerminalAt(gid, path), "terminal"]);
   else
     items.push(
-      ["Abrir", () => host.openFile(path), "file"],
-      ["Abrir no app padrão", () => api.fsOpen(path).catch((e) => host.toast(`${e}`)), "external"],
+      [t("Abrir"), () => host.openFile(path), "file"],
+      [t("Abrir no app padrão"), () => api.fsOpen(path).catch((e) => host.toast(`${e}`)), "external"],
     );
   items.push(
-    ["Inserir caminho no terminal", () => host.insertPath(shellQuote(path)), "pencil"],
-    ["Copiar caminho", () => api.clipboardWrite(path), "copy"],
-    ["Mostrar no gerenciador de arquivos", () => api.fsReveal(path).catch((e) => host.toast(`${e}`)), "folder"],
+    [t("Inserir caminho no terminal"), () => host.insertPath(shellQuote(path)), "pencil"],
+    [t("Copiar caminho"), () => api.clipboardWrite(path), "copy"],
+    [t("Mostrar no gerenciador de arquivos"), () => api.fsReveal(path).catch((e) => host.toast(`${e}`)), "folder"],
   );
-  if (isRoot && g) items.push(["Remover do grupo", () => removeFolder(g, path), "trash"]);
+  if (isRoot && g) items.push([t("Remover do grupo"), () => removeFolder(g, path), "trash"]);
   host.contextMenu(x, y, items);
 }
 
@@ -261,13 +262,17 @@ export function toggleFiles(open = !filesOpen()) {
   host.onResize();
 }
 
+function head() {
+  return `<span>${t("Arquivos")}</span>
+      <button class="icon" data-act="refresh" title="${t("Atualizar do disco")}">${icon("refresh", 14)}</button>
+      <button class="icon" data-act="close" title="${t("Fechar (Ctrl+Shift+B)")}">${icon("x", 14)}</button>`;
+}
+
 export function initFiles(h: FilesHost) {
   host = h;
   root = document.querySelector("#files") as HTMLElement;
-  root.innerHTML = `<header class="fx-head"><span>Arquivos</span>
-      <button class="icon" data-act="refresh" title="Atualizar do disco">${icon("refresh", 14)}</button>
-      <button class="icon" data-act="close" title="Fechar (Ctrl+Shift+B)">${icon("x", 14)}</button></header>
-    <div class="fx-body"></div><div class="files-resize" title="Arraste para ajustar · duplo clique para o tamanho padrão"></div>`;
+  root.innerHTML = `<header class="fx-head"></header>
+    <div class="fx-body"></div><div class="files-resize" title="${t("Arraste para ajustar · duplo clique para o tamanho padrão")}"></div>`;
   applyWidth(Number(read(W_KEY)) || W_DEFAULT);
 
   root.addEventListener("click", (ev) => {
@@ -300,21 +305,28 @@ export function initFiles(h: FilesHost) {
   });
 
   root.addEventListener("contextmenu", (ev) => {
-    const t = ev.target as HTMLElement;
-    const row = t.closest<HTMLElement>(".fx-row");
-    const gh = t.closest<HTMLElement>(".fx-ghead");
+    const target = ev.target as HTMLElement;
+    const row = target.closest<HTMLElement>(".fx-row");
+    const gh = target.closest<HTMLElement>(".fx-ghead");
     if (!row && !gh) return;
     ev.preventDefault();
     if (row) return menuFor(row.dataset.path!, row.dataset.gid!, !!row.dataset.dir, ev.clientX, ev.clientY, !!row.dataset.root);
     const g = host.groups().find((x) => x.id === gh!.dataset.gid);
     if (g)
       host.contextMenu(ev.clientX, ev.clientY, [
-        ["Adicionar pasta", () => addFolder(g), "plus"],
-        ["Sincronizar arquivos", () => syncGroup(g), "refresh"],
+        [t("Adicionar pasta"), () => addFolder(g), "plus"],
+        [t("Sincronizar arquivos"), () => syncGroup(g), "refresh"],
       ]);
   });
 
   bindPanelResize(root.querySelector(".files-resize") as HTMLElement, () => host.onResize());
+  const relabel = () => {
+    root.querySelector(".fx-head")!.innerHTML = head();
+    root.querySelector(".files-resize")!.setAttribute("title", t("Arraste para ajustar · duplo clique para o tamanho padrão"));
+    renderFiles();
+  };
+  relabel();
+  onLangChange(relabel);
 
 }
 
@@ -323,15 +335,29 @@ const IS_MAC = navigator.userAgent.includes("Mac");
 /** Recurso "Arquivos" (docs/RECURSOS_SPEC.md): painel de pastas e o visualizador. */
 export const recursoArquivos: Recurso = {
   id: "arquivos",
-  nome: "Arquivos",
-  descricao: "Painel com as pastas do grupo e visualizador de código e markdown.",
+  get nome() {
+    return t("Arquivos");
+  },
+  get descricao() {
+    return t("Painel com as pastas do grupo e visualizador de código e markdown.");
+  },
   icone: "folder",
   disponivel: () => !MOBILE,
-  nav: { rotulo: "Arquivos", icone: "folder", titulo: "Arquivos (Ctrl+Shift+B)", ativo: filesOpen, abrir: () => toggleFiles() },
+  nav: {
+    get rotulo() {
+      return t("Arquivos");
+    },
+    icone: "folder",
+    get titulo() {
+      return t("Arquivos (Ctrl+Shift+B)");
+    },
+    ativo: filesOpen,
+    abrir: () => toggleFiles(),
+  },
   botao: {
     ordem: 80,
     html: () =>
-      `<button class="icon ${filesOpen() ? "on" : ""}" data-act="files" title="Arquivos (${IS_MAC ? "⌘B" : "Ctrl+Shift+B"})">${icon("folder", 15)}</button>`,
+      `<button class="icon ${filesOpen() ? "on" : ""}" data-act="files" title="${t("Arquivos ({key})", { key: IS_MAC ? "⌘B" : "Ctrl+Shift+B" })}">${icon("folder", 15)}</button>`,
   },
   acao(act) {
     if (act !== "files") return false;

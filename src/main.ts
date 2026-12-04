@@ -24,7 +24,7 @@ import { createConvoBar } from "./mobile/convo";
 import { accountsTab, prsTab } from "./mobile/pages";
 import { initFiles, recursoArquivos, renderFiles } from "./files";
 import { initNotes, recursoNotas, renderNotes } from "./notes";
-import { initRun, openRunWindow, recursoJanelas } from "./run";
+import { initRun, openRunWindow, recursoJanelas, renderRun } from "./run";
 import { initDocker, recursoDocker } from "./docker";
 import { initViewer, openFile } from "./viewer";
 import { recursoCodex } from "./accounts";
@@ -34,6 +34,20 @@ import { ativo, ativos, atalhoDe, iniciarRecursos, ligado, MOBILE, registrar, ty
 import { previousTerm, touchRecent } from "./recent";
 import { recursoVoz } from "./voz-ui";
 import { escolher } from "./dialogos";
+import { currentLang, localized, onLangChange, t } from "./i18n";
+import { applyStaticTexts } from "./static-texts";
+
+applyStaticTexts();
+api.setLang?.(currentLang());
+onLangChange((lang) => {
+  api.setLang?.(lang);
+  applyStaticTexts();
+  render();
+  renderNav();
+  renderPrs();
+  if (view === "run") renderRun();
+  rerenderFooter();
+});
 
 // ---------- Estado ----------
 
@@ -124,7 +138,7 @@ async function newTerminal(groupId = activeGroupId(), split?: "row" | "col"): Pr
     placeTerminal(t, groupId, split);
     return t.id;
   } catch (e) {
-    toast(`Erro ao criar terminal: ${e}`);
+    toast(t("Erro ao criar terminal: {error}", { error: String(e) }));
   }
 }
 
@@ -164,7 +178,7 @@ function placeTerminal(t: Terminal, groupId: string, split?: "row" | "col") {
 async function closeTerminal(tid: string, ask = true) {
   const st = status[tid];
   if (ask && st && !SHELLS.has(st.command)) {
-    const ok = await confirmDialog(`“${term(tid)?.title}” está rodando <b>${esc(st.command)}</b>. Encerrar mesmo assim?`);
+    const ok = await confirmDialog(t("“{title}” está rodando <b>{command}</b>. Encerrar mesmo assim?", { title: String(term(tid)?.title), command: esc(st.command) }));
     if (!ok) return;
   }
   cfg = await api.termKill(tid);
@@ -252,9 +266,9 @@ function focusActive() {
 }
 
 async function renameTerminal(tid: string) {
-  const t = term(tid);
-  if (!t) return;
-  const r = await formDialog("Renomear terminal", [{ key: "title", label: "Nome", value: t.title }]);
+  const tm = term(tid);
+  if (!tm) return;
+  const r = await formDialog(t("Renomear terminal"), [{ key: "title", label: t("Nome"), value: tm.title }]);
   if (r && r !== "extra" && r.title?.trim()) {
     cfg = await api.termUpdate(tid, { title: r.title.trim() });
     render();
@@ -262,12 +276,12 @@ async function renameTerminal(tid: string) {
 }
 
 async function moveTerminal(tid: string) {
-  const t = term(tid);
-  if (!t) return;
-  const r = await formDialog("Mover para grupo", [
-    { key: "group", label: "Grupo", value: t.groupId, options: cfg.groups.map((g) => [g.id, g.name]) },
+  const tm = term(tid);
+  if (!tm) return;
+  const r = await formDialog(t("Mover para grupo"), [
+    { key: "group", label: t("Grupo"), value: tm.groupId, options: cfg.groups.map((g) => [g.id, g.name]) },
   ]);
-  if (r && r !== "extra" && r.group && r.group !== t.groupId) {
+  if (r && r !== "extra" && r.group && r.group !== tm.groupId) {
     const tab = tabOfTerm(tid);
     if (tab) tab.panes = tab.panes.filter((p) => p !== tid);
     cfg = await api.termUpdate(tid, { groupId: r.group });
@@ -278,32 +292,34 @@ async function moveTerminal(tid: string) {
 }
 
 async function editGroup(g?: Group) {
-  const r = await formDialog(g ? `Editar grupo ${g.name}` : "Novo grupo", [
-    { key: "name", label: "Nome", value: g?.name ?? "" },
-    { key: "cwd", label: "Pasta", value: g?.cwd ?? "~/", type: "folder" },
-    { key: "color", label: "Cor", value: g?.color ?? "#a855f7", type: "color" },
+  const r = await formDialog(g ? t("Editar grupo {name}", { name: g.name }) : t("Novo grupo"), [
+    { key: "name", label: t("Nome"), value: g?.name ?? "" },
+    { key: "cwd", label: t("Pasta"), value: g?.cwd ?? "~/", type: "folder" },
+    { key: "color", label: t("Cor"), value: g?.color ?? "#a855f7", type: "color" },
     {
       key: "accounts",
-      label: "Contas liberadas neste grupo (nenhuma marcada: todas)",
+      label: t("Contas liberadas neste grupo (nenhuma marcada: todas)"),
       value: (g?.accounts ?? []).join(","),
       type: "checks",
       options: accounts.map(accountOption),
     },
     {
       key: "account",
-      label: "Conta do grupo (terminais fixados em outra conta não mudam)",
+      label: t("Conta do grupo (terminais fixados em outra conta não mudam)"),
       value: g?.account ?? "",
-      options: [["", "Seguir a conta global"], ...accounts.map(accountOption)],
+      options: [["", t("Seguir a conta global")], ...accounts.map(accountOption)],
     },
-  ], g ? "Remover grupo" : undefined);
+  ], g ? t("Remover grupo") : undefined);
   if (r === "extra" && g) {
     // As notas do projeto são apagadas junto com o grupo: avisa antes, se houver.
     const nb = (await api.notesGet?.(g.id).catch(() => null)) as { pages?: unknown[] } | null;
     const n = nb?.pages?.length ?? 0;
     if (n) {
-      const notas = n === 1 ? "1 página de notas, que será apagada" : `${n} páginas de notas, que serão apagadas`;
-      const msg = `O grupo <b>${esc(g.name)}</b> tem ${notas} junto. Remover mesmo assim?`;
-      if ((await choiceDialog(msg, ["Remover", "Cancelar"])) !== 0) return;
+      const msg =
+        n === 1
+          ? t("O grupo <b>{name}</b> tem 1 página de notas, que será apagada junto. Remover mesmo assim?", { name: esc(g.name) })
+          : t("O grupo <b>{name}</b> tem {n} páginas de notas, que serão apagadas junto. Remover mesmo assim?", { name: esc(g.name), n });
+      if ((await choiceDialog(msg, [t("Remover"), t("Cancelar")])) !== 0) return;
     }
     try {
       cfg = await api.groupDelete(g.id);
@@ -341,22 +357,22 @@ const termAccounts = () => new Map(cfg.terminals.map((t) => [t.id, t.account ?? 
 function warnAccountMoved(before: Map<string, string | null>) {
   const moved = cfg.terminals.filter((t) => before.has(t.id) && before.get(t.id) !== (t.account ?? null));
   if (!moved.length) return;
-  const n = moved.length === 1 ? "1 terminal" : `${moved.length} terminais`;
+  const n = moved.length === 1 ? t("1 terminal") : t("{n} terminais", { n: moved.length });
   const open = moved.filter((t) => status[t.id]?.claude);
-  if (!open.length) return toast(`Conta aplicada a ${n}. Vale no próximo claude aberto.`);
+  if (!open.length) return toast(t("Conta aplicada a {n}. Vale no próximo claude aberto.", { n }));
   const names = open.map((t) => cleanTitle(status[t.id]) || t.title).join(", ");
-  toast(`Conta aplicada a ${n}. O claude já aberto em ${names} segue na conta antiga até reiniciar (/exit e claude --resume).`, 10_000);
+  toast(t("Conta aplicada a {n}. O claude já aberto em {names} segue na conta antiga até reiniciar (/exit e claude --resume).", { n, names }), 10_000);
 }
 
 async function chooseTermAccount(tid: string) {
-  const t = term(tid);
-  if (!t) return;
-  const r = await formDialog(`Conta de “${t.title}”`, [
+  const tm = term(tid);
+  if (!tm) return;
+  const r = await formDialog(t("Conta de “{title}”", { title: tm.title }), [
     {
       key: "account",
-      label: "Vale para o próximo claude aberto neste terminal",
-      value: t.account ?? "",
-      options: termAccountOptions(cfg.groups.find((g) => g.id === t.groupId)),
+      label: t("Vale para o próximo claude aberto neste terminal"),
+      value: tm.account ?? "",
+      options: termAccountOptions(cfg.groups.find((g) => g.id === tm.groupId)),
     },
   ]);
   if (!r || r === "extra") return;
@@ -523,13 +539,13 @@ function agentBadge(st?: TermStatus) {
 type AgentState = "busy" | "waiting" | "idle" | "done" | "none";
 /** Terminais cujo Claude terminou e o usuário ainda não olhou. */
 const unseen = new Set<string>();
-const STATE_LABEL: Record<AgentState, string> = {
-  busy: "processando",
-  waiting: "aguardando você",
-  idle: "parado",
-  done: "concluído",
+const STATE_LABEL: Record<AgentState, string> = localized(() => ({
+  busy: t("processando"),
+  waiting: t("aguardando você"),
+  idle: t("parado"),
+  done: t("concluído"),
   none: "",
-};
+}));
 
 function agentState(tid: string): AgentState {
   const c = status[tid]?.claude;
@@ -615,12 +631,12 @@ function stateLine(tid: string) {
   if (!c || st === "none") return "";
   let label = STATE_LABEL[st];
   if (st === "waiting" && c.waitingFor) label = WAITING_LABEL[c.waitingFor] ?? c.waitingFor;
-  const bg = c.status === "shell" ? `<span class="tage" title="O Claude terminou, mas um comando dele segue rodando em segundo plano">· 2º plano</span>` : "";
+  const bg = c.status === "shell" ? `<span class="tage" title="${t("O Claude terminou, mas um comando dele segue rodando em segundo plano")}">${t("· 2º plano")}</span>` : "";
   const r = runs[tid];
   const time = r?.start !== undefined
     ? elapsed(r.start) // executando: conta ao vivo
     : r?.lastMs !== undefined
-      ? `<span class="tage" title="Duração da última execução">${dur(r.lastMs)}</span>` // terminou: congela
+      ? `<span class="tage" title="${t("Duração da última execução")}">${dur(r.lastMs)}</span>` // terminou: congela
       : "";
   return `<span class="state s-${st}">${esc(label)}</span>${ctxChip(c.context)}${bg}${time}`;
 }
@@ -629,7 +645,7 @@ function stateLine(tid: string) {
 function ctxChip(ctx?: import("./transport").ContextUse | null) {
   if (!ctx) return "";
   const { pct, level } = contextLevel(ctx);
-  return `<span class="ctxu ctxu-${level}" title="Contexto: ${fmtTokens(ctx.used)} de ${fmtTokens(ctx.window)} tokens (${esc(ctx.model)})">${pct}%</span>`;
+  return `<span class="ctxu ctxu-${level}" title="${t("Contexto: {used} de {window} tokens ({model})", { used: fmtTokens(ctx.used), window: fmtTokens(ctx.window), model: esc(ctx.model) })}">${pct}%</span>`;
 }
 
 function cleanTitle(st?: TermStatus) {
@@ -658,18 +674,18 @@ function renderSidebar() {
       return `
       <div class="group ${g.id === ag ? "active" : ""}" data-gid="${g.id}">
         <div class="group-head" style="--c:${g.color}">
-          <button class="chev" data-act="collapse" title="${collapsed ? "Expandir" : "Recolher"}">${icon(collapsed ? "chevronRight" : "chevronDown", 14)}</button>
+          <button class="chev" data-act="collapse" title="${collapsed ? t("Expandir") : t("Recolher")}">${icon(collapsed ? "chevronRight" : "chevronDown", 14)}</button>
           <span class="dot"></span>
           <span class="gname" data-act="select" title="Alt+${gi + 1}">${esc(g.name)}</span>
           <span class="count">
-            ${nWait ? `<b class="pill s-waiting" title="aguardando você">${nWait}</b>` : ""}
-            ${nBusy ? `<b class="pill s-busy" title="processando">${nBusy}</b>` : ""}
-            ${nDone ? `<b class="pill s-done" title="concluído (não visto)">${nDone}</b>` : ""}
+            ${nWait ? `<b class="pill s-waiting" title="${t("aguardando você")}">${nWait}</b>` : ""}
+            ${nBusy ? `<b class="pill s-busy" title="${t("processando")}">${nBusy}</b>` : ""}
+            ${nDone ? `<b class="pill s-done" title="${t("concluído (não visto)")}">${nDone}</b>` : ""}
             <span class="num">${terms.length}</span>
           </span>
           <span class="gactions">
-            <button class="icon" data-act="edit" title="Editar grupo">${icon("settings", 14)}</button>
-            <button class="icon" data-act="new" title="Novo terminal">${icon("plus", 15)}</button>
+            <button class="icon" data-act="edit" title="${t("Editar grupo")}">${icon("settings", 14)}</button>
+            <button class="icon" data-act="new" title="${t("Novo terminal")}">${icon("plus", 15)}</button>
           </span>
         </div>
         ${collapsed ? "" : `<ul>${terms.map((t) => termItem(t.id, t.title, t.cwd, t.id === ap && g.id === ag)).join("")}</ul>`}
@@ -686,12 +702,12 @@ function termItem(tid: string, title: string, cwd: string, active: boolean) {
   const sub = cleanTitle(st) || (st?.path ?? cwd).replace(/^\/home\/[^/]+/, "~");
   const subs = st?.claude?.subagents ?? [];
   const acc = accountById(term(tid)?.account);
-  const accTag = acc ? `<span class="acc-tag" title="Conta fixa: ${esc(acc.label)}">@${esc(shortName(acc))}</span>` : "";
+  const accTag = acc ? `<span class="acc-tag" title="${t("Conta fixa: {label}", { label: esc(acc.label) })}">@${esc(shortName(acc))}</span>` : "";
   return `<li class="term ${active ? "active" : ""} t-${state}" data-tid="${tid}">
-    <div class="trow"><span class="tdot"></span><span class="ttitle" title="Duplo clique para renomear">${esc(title)}</span>${accTag}${navIcone(tid)}${badgeHtml(badge)}
+    <div class="trow"><span class="tdot"></span><span class="ttitle" title="${t("Duplo clique para renomear")}">${esc(title)}</span>${accTag}${navIcone(tid)}${badgeHtml(badge)}
     <span class="tactions">
-      <button class="icon" data-act="rename" title="Renomear (Ctrl+Shift+R)">${icon("pencil", 13)}</button>
-      <button class="icon" data-act="close" title="Encerrar">${icon("x", 14)}</button>
+      <button class="icon" data-act="rename" title="${t("Renomear (Ctrl+Shift+R)")}">${icon("pencil", 13)}</button>
+      <button class="icon" data-act="close" title="${t("Encerrar")}">${icon("x", 14)}</button>
     </span></div>
     <div class="tsub">${esc(sub)}</div>
     ${stateLine(tid) ? `<div class="tstate">${stateLine(tid)}</div>` : ""}
@@ -707,16 +723,16 @@ function termItem(tid: string, title: string, cwd: string, active: boolean) {
 }
 
 /** O que cada ferramenta de navegador está fazendo (o resto mostra o nome dela). */
-const NAV_ACOES: [RegExp, string][] = [
-  [/network/, "vendo a rede"],
-  [/console/, "lendo o console"],
-  [/performance|lighthouse|heapsnapshot/, "medindo a performance"],
-  [/screenshot|snapshot|read_page|get_page_text|find|screencast|gif/, "olhando a página"],
-  [/evaluate|javascript/, "rodando script na página"],
-  [/fill|form|type|press_key|click|hover|drag|upload|dialog|computer/, "interagindo com a página"],
-  [/navigate|new_page|select_page|close_page|list_pages|tabs/, "navegando"],
-  [/wait/, "esperando a página"],
-];
+const NAV_ACOES: [RegExp, string][] = localized(() => [
+  [/network/, t("vendo a rede")],
+  [/console/, t("lendo o console")],
+  [/performance|lighthouse|heapsnapshot/, t("medindo a performance")],
+  [/screenshot|snapshot|read_page|get_page_text|find|screencast|gif/, t("olhando a página")],
+  [/evaluate|javascript/, t("rodando script na página")],
+  [/fill|form|type|press_key|click|hover|drag|upload|dialog|computer/, t("interagindo com a página")],
+  [/navigate|new_page|select_page|close_page|list_pages|tabs/, t("navegando")],
+  [/wait/, t("esperando a página")],
+]);
 
 /** 🌐 só enquanto o Claude está mexendo no navegador (docs/NAVEGADOR_SPEC.md). */
 function navIcone(tid: string) {
@@ -724,8 +740,10 @@ function navIcone(tid: string) {
   const nav = ci?.navegador;
   if (!api.native || !ligado("navegador") || !ci || !nav || (ci.status !== "busy" && ci.status !== "waiting")) return "";
   const acao = NAV_ACOES.find(([re]) => re.test(nav.acao))?.[1] ?? nav.acao;
-  const via = nav.via === "devtools" ? "pelo Chrome DevTools" : "pela extensão Claude in Chrome";
-  return `<span class="nav-on via-${nav.via}" title="Usando o navegador ${via}: ${esc(acao)}">${icon("globe", 12)}</span>`;
+  const title = nav.via === "devtools"
+    ? t("Usando o navegador pelo Chrome DevTools: {action}", { action: esc(acao) })
+    : t("Usando o navegador pela extensão Claude in Chrome: {action}", { action: esc(acao) });
+  return `<span class="nav-on via-${nav.via}" title="${title}">${icon("globe", 12)}</span>`;
 }
 
 /** Claude/Codex viram símbolo; outros comandos ficam como selo de texto. */
@@ -740,7 +758,7 @@ function updateWindowTitle() {
   const tids = cfg.terminals.map((t) => t.id);
   const w = tids.filter((t) => agentState(t) === "waiting").length;
   const b = tids.filter((t) => agentState(t) === "busy").length;
-  const parts = [w && `${w} aguardando`, b && `${b} processando`].filter(Boolean);
+  const parts = [w && t("{n} aguardando", { n: w }), b && t("{n} processando", { n: b })].filter(Boolean);
   document.title = parts.length ? `Coliseu — ${parts.join(", ")}` : "Coliseu";
 }
 
@@ -815,13 +833,13 @@ $("#groups").addEventListener("contextmenu", (e) => {
   if (!tid) return;
   e.preventDefault();
   contextMenu(e.clientX, e.clientY, [
-    ["Renomear", () => inlineRename(tid), "pencil"],
-    ["Mover para grupo…", () => moveTerminal(tid), "swap"],
-    ["Conta deste terminal…", () => chooseTermAccount(tid), "user"],
+    [t("Renomear"), () => inlineRename(tid), "pencil"],
+    [t("Mover para grupo…"), () => moveTerminal(tid), "swap"],
+    [t("Conta deste terminal…"), () => chooseTermAccount(tid), "user"],
     ...(chatStates.has(tid) || ativo("chat")
-      ? ([[chatStates.has(tid) ? "Voltar ao terminal" : "Abrir como chat", () => toggleChat(tid), chatStates.has(tid) ? "terminal" : "message"]] as [string, () => unknown, IconName][])
+      ? ([[chatStates.has(tid) ? t("Voltar ao terminal") : t("Abrir como chat"), () => toggleChat(tid), chatStates.has(tid) ? "terminal" : "message"]] as [string, () => unknown, IconName][])
       : []),
-    ["Encerrar", () => closeTerminal(tid), "x"],
+    [t("Encerrar"), () => closeTerminal(tid), "x"],
   ]);
 });
 $("#add-group").addEventListener("click", () => void editGroup());
@@ -831,29 +849,29 @@ function renderTabs() {
   const g = group(gid);
   const at = activeTab()?.id;
   $("#tabbar").innerHTML =
-    (MOBILE ? `<button class="icon drawer-btn" data-act="drawer" title="Menu">${icon("menu", 18)}</button>` : "") +
+    (MOBILE ? `<button class="icon drawer-btn" data-act="drawer" title="${t("Menu")}">${icon("menu", 18)}</button>` : "") +
     (g ? `<span class="tg" style="--c:${g.color}"><i></i>${esc(g.name)}</span>` : "") +
     (gid ? tabsOf(gid) : [])
-      .map((t) => {
-        const label = t.panes.map((p) => term(p)?.title ?? "?").join(" │ ");
-        const st = worstState(t.panes);
-        return `<div class="tab ${t.id === at ? "active" : ""} t-${st}" data-tab="${t.id}" title="${esc(STATE_LABEL[st])}">
+      .map((tb) => {
+        const label = tb.panes.map((p) => term(p)?.title ?? "?").join(" │ ");
+        const st = worstState(tb.panes);
+        return `<div class="tab ${tb.id === at ? "active" : ""} t-${st}" data-tab="${tb.id}" title="${esc(STATE_LABEL[st])}">
           <span class="tdot"></span><span>${esc(label)}</span>
-          <button class="icon x" data-act="close-tab" title="Fechar aba">${icon("x", 13)}</button></div>`;
+          <button class="icon x" data-act="close-tab" title="${t("Fechar aba")}">${icon("x", 13)}</button></div>`;
       })
       .join("") +
-    (gid ? `<button class="icon add" data-act="new-tab" title="Novo terminal (Ctrl+Shift+T)">${icon("plus", 15)}</button>
+    (gid ? `<button class="icon add" data-act="new-tab" title="${t("Novo terminal (Ctrl+Shift+T)")}">${icon("plus", 15)}</button>
       <span class="spacer"></span>${toolbarButtons()}` : "");
 }
 
 /** Botões da barra de abas: os fixos e os dos recursos ligados, pela ordem. */
 function toolbarButtons() {
   const fixos: [number, string][] = [
-    [20, api.pickImages && !MOBILE ? `<button class="icon" data-act="image" title="Adicionar imagem (ou cole com ${IS_MAC ? "⌘V" : "Ctrl+Shift+V"})">${icon("image", 15)}</button>` : ""],
+    [20, api.pickImages && !MOBILE ? `<button class="icon" data-act="image" title="${t("Adicionar imagem (ou cole com {key})", { key: IS_MAC ? "⌘V" : "Ctrl+Shift+V" })}">${icon("image", 15)}</button>` : ""],
     [30, micButton()],
-    [50, `<button class="icon" data-act="search" title="Buscar no terminal (Ctrl+Shift+F)">${icon("search", 15)}</button>`],
-    [60, `<button class="icon" data-act="split-row" title="Dividir lado a lado (Ctrl+Shift+D)">${icon("splitRight", 15)}</button>`],
-    [70, `<button class="icon" data-act="split-col" title="Dividir em cima/baixo (Ctrl+Shift+E)">${icon("splitDown", 15)}</button>`],
+    [50, `<button class="icon" data-act="search" title="${t("Buscar no terminal (Ctrl+Shift+F)")}">${icon("search", 15)}</button>`],
+    [60, `<button class="icon" data-act="split-row" title="${t("Dividir lado a lado (Ctrl+Shift+D)")}">${icon("splitRight", 15)}</button>`],
+    [70, `<button class="icon" data-act="split-col" title="${t("Dividir em cima/baixo (Ctrl+Shift+E)")}">${icon("splitDown", 15)}</button>`],
   ];
   const dosRecursos = ativos().flatMap((r): [number, string][] => (r.botao ? [[r.botao.ordem, r.botao.html()]] : []));
   return [...fixos, ...dosRecursos]
@@ -885,7 +903,7 @@ $("#tabbar").addEventListener("click", async (e) => {
     const tab = layout.tabs.find((t) => t.id === tabId);
     if (!tab) return;
     const running = tab.panes.filter((p) => status[p] && !SHELLS.has(status[p].command));
-    if (running.length && !(await confirmDialog(`Esta aba tem ${running.length} processo(s) rodando. Encerrar?`))) return;
+    if (running.length && !(await confirmDialog(t("Esta aba tem {n} processo(s) rodando. Encerrar?", { n: running.length })))) return;
     for (const p of [...tab.panes]) await closeTerminal(p, false);
     return;
   }
@@ -916,7 +934,7 @@ function micButton() {
   // Só no app do PC: o microfone é o do PC (pelo navegador seria o de outro aparelho).
   if (!api.native || !id || !status[id]?.claude || chatStates.has(id)) return "";
   const on = recording.has(id);
-  return `<button class="icon mic ${on ? "on rec" : ""}" data-act="voice" title="${on ? "Parar e enviar" : "Ditar por voz (Alt+K)"}">${icon("mic", 15)}</button>`;
+  return `<button class="icon mic ${on ? "on rec" : ""}" data-act="voice" title="${on ? t("Parar e enviar") : t("Ditar por voz (Alt+K)")}">${icon("mic", 15)}</button>`;
 }
 
 function toggleVoice() {
@@ -1088,8 +1106,8 @@ function onChatEvent(e: import("./transport").ChatEvent) {
   if (st && e.ev === "mode" && typeof e.mode === "string") st.mode = e.mode;
 
   if (e.ev === "closed") {
-    if (e.error) toast(`Chat encerrado: ${e.error}${e.resumedTerminal ? " — a conversa foi retomada no terminal." : ""}`);
-    else if (e.resumedTerminal) toast("O chat foi encerrado; a conversa foi retomada no terminal.");
+    if (e.error) toast(e.resumedTerminal ? t("Chat encerrado: {error} — a conversa foi retomada no terminal.", { error: String(e.error) }) : t("Chat encerrado: {error}", { error: String(e.error) }));
+    else if (e.resumedTerminal) toast(t("O chat foi encerrado; a conversa foi retomada no terminal."));
     detachChat(e.chatId);
   }
   // O backend põe o chat no status (terms_status): lê agora, sem esperar o
@@ -1135,8 +1153,8 @@ function renderWorkspace() {
       const g = group(activeGroupId());
       d.innerHTML = `<div class="empty-icon">${icon("terminal", 28)}</div>
         <h2>${g ? esc(g.name) : "Coliseu"}</h2>
-        <p>Nenhum terminal aberto neste grupo.</p>
-        <button class="primary" data-act="new">${icon("plus", 15)} Novo terminal <kbd>Ctrl Shift T</kbd></button>`;
+        <p>${t("Nenhum terminal aberto neste grupo.")}</p>
+        <button class="primary" data-act="new">${icon("plus", 15)} ${t("Novo terminal")} <kbd>Ctrl Shift T</kbd></button>`;
       d.querySelector("button")!.onclick = () => void newTerminal();
       ws.appendChild(d);
     }
@@ -1223,7 +1241,7 @@ function groupAccounts(g?: Group): Account[] {
 
 function termAccountOptions(g?: Group): [string, string][] {
   const opts = groupAccounts(g).map(accountOption);
-  return g?.accounts?.length ? opts : [["", "Seguir a conta global"], ...opts];
+  return g?.accounts?.length ? opts : [["", t("Seguir a conta global")], ...opts];
 }
 
 function normalizeHex(v: string): string | null {
@@ -1249,17 +1267,17 @@ function formDialog(title: string, fields: Field[], extra?: string): Promise<Rec
                 .map(([v, l]) => `<option value="${esc(v)}" ${v === f.value ? "selected" : ""}>${esc(l)}</option>`)
                 .join("")}</select></label>`
             : f.type === "color"
-              ? `<label><span class="label">${esc(f.label)}</span><span class="color-row"><input type="color" data-color-for="${f.key}" value="${esc(normalizeHex(f.value) ?? "#a855f7")}" aria-label="Seletor de cor" /><input name="${f.key}" type="text" class="hex-input" value="${esc(normalizeHex(f.value) ?? f.value)}" maxlength="7" spellcheck="false" autocomplete="off" placeholder="#a855f7" aria-label="Cor em hex" /></span></label>`
+              ? `<label><span class="label">${esc(f.label)}</span><span class="color-row"><input type="color" data-color-for="${f.key}" value="${esc(normalizeHex(f.value) ?? "#a855f7")}" aria-label="${t("Seletor de cor")}" /><input name="${f.key}" type="text" class="hex-input" value="${esc(normalizeHex(f.value) ?? f.value)}" maxlength="7" spellcheck="false" autocomplete="off" placeholder="#a855f7" aria-label="${t("Cor em hex")}" /></span></label>`
               : f.type === "folder"
-              ? `<label><span class="label">${esc(f.label)}</span><span class="folder-row"><input name="${f.key}" type="text" value="${esc(f.value)}" />${api.native ? `<button type="button" data-pick="${f.key}">📁 Escolher…</button>` : ""}</span></label>`
+              ? `<label><span class="label">${esc(f.label)}</span><span class="folder-row"><input name="${f.key}" type="text" value="${esc(f.value)}" />${api.native ? `<button type="button" data-pick="${f.key}">📁 ${t("Escolher…")}</button>` : ""}</span></label>`
               : `<label><span class="label">${esc(f.label)}</span><input name="${f.key}" type="${f.type ?? "text"}" value="${esc(f.value)}" /></label>`,
         )
         .join("")}
       <div class="actions">
         ${extra ? `<button type="button" class="danger" data-act="extra">${esc(extra)}</button>` : ""}
         <span class="spacer"></span>
-        <button type="button" data-act="cancel">Cancelar</button>
-        <button type="submit" class="primary">Salvar</button>
+        <button type="button" data-act="cancel">${t("Cancelar")}</button>
+        <button type="submit" class="primary">${t("Salvar")}</button>
       </div></form></div>`;
     const form = root.querySelector("form")!;
     const done = (v: Record<string, string> | "extra" | null) => {
@@ -1323,7 +1341,7 @@ function confirmDialog(html: string): Promise<boolean> {
   return new Promise((resolve) => {
     const root = $("#modal-root");
     root.innerHTML = `<div class="backdrop"><div class="modal confirm" tabindex="-1"><p>${html}</p>
-      <div class="actions"><span class="spacer"></span><button data-v="0">Cancelar</button><button class="danger" data-v="1">Encerrar</button></div></div></div>`;
+      <div class="actions"><span class="spacer"></span><button data-v="0">${t("Cancelar")}</button><button class="danger" data-v="1">${t("Encerrar")}</button></div></div></div>`;
     const m = root.querySelector<HTMLElement>(".modal")!;
     const done = (v: boolean) => {
       root.innerHTML = "";
@@ -1350,7 +1368,7 @@ function contextMenu(x: number, y: number, items: [string, () => unknown, IconNa
   for (const [label, fn, ic] of items) {
     const b = document.createElement("button");
     b.innerHTML = `${ic ? icon(ic, 14) : "<i class='i'></i>"}<span>${esc(label)}</span>`;
-    if (label === "Encerrar") b.classList.add("danger-item");
+    if (label === t("Encerrar")) b.classList.add("danger-item");
     b.onclick = () => {
       m.remove();
       void fn();
@@ -1476,9 +1494,9 @@ function setupMobile() {
     ["↓", "\x1b[B"],
     ["←", "\x1b[D"],
     ["→", "\x1b[C"],
-    ["⏎ linha", "\x1b\r", "Nova linha no Claude/Codex"],
-    ["^C", "\x03", "Interromper"],
-    ["Colar", "paste"],
+    [t("⏎ linha"), "\x1b\r", t("Nova linha no Claude/Codex")],
+    ["^C", "\x03", t("Interromper")],
+    [t("Colar"), "paste"],
   ];
   const bar = document.createElement("div");
   bar.id = "keybar";
@@ -1516,7 +1534,7 @@ const appHost: AppHost = {
   state: (tid) => agentState(tid),
   run: (tid) => runs[tid],
   // O nome que o usuário deu ao terminal (não o da sessão do Claude).
-  title: (tid) => term(tid)?.title || "Terminal",
+  title: (tid) => term(tid)?.title || t("Terminal"),
   activeId: () => activePaneId(),
   activate: (tid) => activateTerminal(tid),
   newTerminal: (groupId) => newTerminal(groupId),
@@ -1589,7 +1607,7 @@ function initSidebarResize() {
   applySidebarWidth(layout.sidebarWidth ?? SIDEBAR_DEFAULT);
   const handle = document.createElement("div");
   handle.className = "sidebar-resize";
-  handle.title = "Arraste para ajustar · duplo clique para o tamanho padrão";
+  handle.title = t("Arraste para ajustar · duplo clique para o tamanho padrão");
   $("#sidebar").appendChild(handle);
 
   handle.addEventListener("mousedown", (ev) => {
@@ -1627,7 +1645,7 @@ api.onChatEvent(onChatEvent);
 api.onTermExit(({ id, gone }) => {
   if (id.startsWith("proc-")) return;
   if (gone) {
-    if (settings.notify.exited) notifyTerm(id, "Terminal encerrado", term(id)?.cwd ?? "");
+    if (settings.notify.exited) notifyTerm(id, t("Terminal encerrado"), term(id)?.cwd ?? "");
     removePane(id);
   } else {
     // Cliente caiu mas a sessão vive: reconecta.
@@ -1681,18 +1699,18 @@ function detectEvents(prev: Record<string, TermStatus>, next: Record<string, Ter
     const a = before.claude, b = st.claude;
 
     if (n.waiting && b?.status === "waiting" && a?.status !== "waiting") {
-      const why = b.waitingFor ? (WAITING_LABEL[b.waitingFor] ?? b.waitingFor) : "precisa de você";
-      notifyTerm(tid, "Aguardando você", `${b.name ?? agentName(b.kind)}: ${why}`);
+      const why = b.waitingFor ? (WAITING_LABEL[b.waitingFor] ?? b.waitingFor) : t("precisa de você");
+      notifyTerm(tid, t("Aguardando você"), `${b.name ?? agentName(b.kind)}: ${why}`);
     }
     // Só a sessão principal: com subagentes ainda rodando, cada relatório que chega
     // faz o Claude trabalhar um pouco e parar de novo — avisa quando o último acabar.
     if (n.done && a?.status === "busy" && (b?.status === "idle" || b?.status === "shell") && !b.subagents.some((x) => !x.finished)) {
-      notifyTerm(tid, `${agentName(b.kind)} concluiu`, b.name ?? "Pronto para a próxima instrução");
+      notifyTerm(tid, t("{agent} concluiu", { agent: agentName(b.kind) }), b.name ?? t("Pronto para a próxima instrução"));
     }
     if (n.subagent && a && b && a.sessionId === b.sessionId) {
       const still = new Set(b.subagents.map((x) => x.id));
       for (const sa of a.subagents) {
-        if (!still.has(sa.id)) notifyTerm(tid, "Subagent concluído", sa.description);
+        if (!still.has(sa.id)) notifyTerm(tid, t("Subagent concluído"), sa.description);
       }
     }
     // Comando longo (não-agente) terminou.
@@ -1701,7 +1719,7 @@ function detectEvents(prev: Record<string, TermStatus>, next: Record<string, Ter
     const started = cmdStart[tid];
     if (started && started.cmd !== cmd) {
       const secs = Math.round((now - started.at) / 1000);
-      if (n.longCmd && secs >= n.longCmdSecs) notifyTerm(tid, "Comando terminou", `${started.cmd} (${ago(started.at)})`);
+      if (n.longCmd && secs >= n.longCmdSecs) notifyTerm(tid, t("Comando terminou"), `${started.cmd} (${ago(started.at)})`);
       delete cmdStart[tid];
     }
     if (running && !cmdStart[tid]) cmdStart[tid] = { cmd, at: now };
@@ -1849,7 +1867,7 @@ async function boot() {
       pickFolder: (start) => api.pickFolder(start),
       insertPath: (path) => {
         const id = activePaneId();
-        if (!id) return toast("Nenhum terminal ativo");
+        if (!id) return toast(t("Nenhum terminal ativo"));
         api.termInput(id, `${path} `);
         focusActive();
       },
@@ -1857,7 +1875,7 @@ async function boot() {
         void api
           .termCreate(gid, { cwd })
           .then((t) => placeTerminal(t, gid))
-          .catch((e) => toast(`Erro ao criar terminal: ${e}`)),
+          .catch((e) => toast(t("Erro ao criar terminal: {error}", { error: String(e) }))),
       contextMenu,
       toast,
       onResize: () => {
@@ -1895,7 +1913,7 @@ async function boot() {
             placeTerminal(t, gid);
             setTimeout(() => api.termInput(t.id, `${cmd}\r`), 400);
           })
-          .catch((e) => toast(`Erro ao criar terminal: ${e}`));
+          .catch((e) => toast(t("Erro ao criar terminal: {error}", { error: String(e) })));
       },
     });
     initNotes({
@@ -1950,8 +1968,12 @@ async function boot() {
 /** Modo chat: só o botão Chat ⇄ Terminal e o item do menu (chats abertos seguem até voltar). */
 const recursoChat: Recurso = {
   id: "chat",
-  nome: "Modo chat",
-  descricao: "Conversa com o Claude em formato de chat, no lugar do terminal (botão Chat ⇄ Terminal).",
+  get nome() {
+    return t("Modo chat");
+  },
+  get descricao() {
+    return t("Conversa com o Claude em formato de chat, no lugar do terminal (botão Chat ⇄ Terminal).");
+  },
   icone: "message",
   disponivel: () => !MOBILE,
   botao: {
@@ -1970,8 +1992,12 @@ const recursoChat: Recurso = {
 /** Navegador: o 🌐 nos terminais e a aba nas Configurações; o backend para de ler a conversa. */
 const recursoNavegador: Recurso = {
   id: "navegador",
-  nome: "Navegador",
-  descricao: "Mostra quando o Claude está mexendo no navegador (Chrome DevTools ou extensão) e ajuda a ligar.",
+  get nome() {
+    return t("Navegador");
+  },
+  get descricao() {
+    return t("Mostra quando o Claude está mexendo no navegador (Chrome DevTools ou extensão) e ajuda a ligar.");
+  },
   icone: "globe",
   disponivel: () => !!api.native,
   ligar() {},
