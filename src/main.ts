@@ -453,7 +453,7 @@ async function onFileDrop(e: FileDrop) {
   const id = paneAt(e.x, e.y)?.dataset.id ?? activePaneId();
   const p = panes.get(id ?? "");
   if (!p || !e.paths.length) return;
-  const paths = api.dropFiles ? await api.dropFiles(e.paths).catch(() => e.paths) : e.paths;
+  const paths = api.dropFiles && !e.interno ? await api.dropFiles(e.paths).catch(() => e.paths) : e.paths;
   if (p.id !== activePaneId()) activateTerminal(p.id);
   const chat = chatViews.get(p.id);
   if (chat) chat.insertText(paths.join(" "));
@@ -1865,6 +1865,7 @@ async function boot() {
         render();
       },
       pickFolder: (start) => api.pickFolder(start),
+      dragPath: (e) => void onFileDrop(e),
       insertPath: (path) => {
         const id = activePaneId();
         if (!id) return toast(t("Nenhum terminal ativo"));
