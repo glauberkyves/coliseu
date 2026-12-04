@@ -142,12 +142,12 @@ export function resetIn(iso?: string | number | null) {
   return `${Math.round(h / 24)}d`;
 }
 
-export function bar(label: string, w?: UsageWindow | null) {
-  if (!w) return `<div class="ubar empty"><span class="ul">${label}</span><span class="track"><i></i></span><span class="up">—</span></div>`;
+export function bar(label: string, w?: UsageWindow | null, cls = "") {
+  if (!w) return `<div class="ubar empty"><span class="ul ${cls}">${esc(label)}</span><span class="track"><i></i></span><span class="up">—</span></div>`;
   const p = Math.round(w.percent);
   const r = resetIn(w.resetsAt);
-  return `<div class="ubar ${level(p)}" title="${label}: ${p}% usado${r ? ` · renova em ${r}` : ""}">
-    <span class="ul">${label}</span>
+  return `<div class="ubar ${level(p)}" title="${esc(label)}: ${p}% usado${r ? ` · renova em ${r}` : ""}">
+    <span class="ul ${cls}">${esc(label)}</span>
     <span class="track"><i style="width:${Math.min(100, p)}%"></i></span>
     <span class="up">${p}%</span>${r ? `<span class="ur">${r}</span>` : ""}</div>`;
 }
@@ -169,7 +169,10 @@ function usageBlock(u?: Usage, verbose = false) {
   const note = u!.stale
     ? `<div class="acc-stale" title="${esc(u!.error ?? "dado em cache")}">atualizado ${age(u!.fetchedAt)}${verbose && u!.error ? ` · ${esc(u!.error)}` : ""}</div>`
     : "";
-  return bar("5h", u!.fiveHour) + bar("7d", u!.sevenDay) + note;
+  const extra = u!.models ?? [];
+  const cls = extra.length ? "wide" : "";
+  const models = extra.map((m) => bar(m.span === "7d" ? m.model : `${m.model} ${m.span}`, m.window, cls)).join("");
+  return bar("5h", u!.fiveHour, cls) + bar("7d", u!.sevenDay, cls) + models + note;
 }
 
 export function rerenderFooter() {
@@ -204,7 +207,7 @@ function renderFooter() {
   const claude = list
     .map((acc) => {
       const u = usage[acc.id];
-      return `<div class="foot-acc">${footHead(`<span class="acc-mark m-claude" title="Claude">${claudeMark(13)}</span>`, shortName(acc), acc.plan, acc.id === activeId, peak(u?.fiveHour, u?.sevenDay))}
+      return `<div class="foot-acc">${footHead(`<span class="acc-mark m-claude" title="Claude">${claudeMark(13)}</span>`, shortName(acc), acc.plan, acc.id === activeId, peak(u?.fiveHour, u?.sevenDay, ...(u?.models ?? []).map((m) => m.window)))}
         ${footCollapsed ? "" : usageBlock(u)}</div>`;
     })
     .join("");
