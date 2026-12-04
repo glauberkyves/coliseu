@@ -31,6 +31,9 @@ export interface UiSettings {
   termFont: string;
   termFontCustom: string;
   termShell: string;
+  /** Agente que abre sozinho nos terminais novos: "", "claude", "codex" ou "custom" (usa termStartupCustom). */
+  termStartup: string;
+  termStartupCustom: string;
   termFontSize: number;
   /** Altura da linha do terminal (múltiplo da altura da fonte). */
   termLineHeight: number;
@@ -109,6 +112,8 @@ export const DEFAULTS: Settings = {
     termFont: navigator.userAgent.includes("Mac") ? "menlo" : "ubuntu",
     termFontCustom: "",
     termShell: "",
+    termStartup: "",
+    termStartupCustom: "",
     termFontSize: 15,
     termLineHeight: 1.1,
     termCursorBlink: true,
@@ -239,6 +244,20 @@ export function openSettings(groups: Group[], onClose: () => void, onChange: () 
           <select data-key="ui:termShell" id="term-shell"><option value="">${t("Padrão do sistema")}</option></select></label>
         <p class="hint">${t("Vale para os terminais novos. Os abertos continuam no shell em que nasceram.")}</p>
       </div>` : ""}
+      <div class="field">
+        <label><span class="label">Iniciar nos terminais novos</span>
+          <select data-key="ui:termStartup">${[
+            ["", "Nada (só o shell)"],
+            ["claude", "Claude Code"],
+            ["codex", "Codex"],
+            ["custom", "Outro comando"],
+          ].map(([v, l]) => `<option value="${v}" ${ui.termStartup === v ? "selected" : ""}>${l}</option>`).join("")}</select></label>
+        <p class="hint">O terminal novo já abre rodando o agente. Ao sair dele, você volta para o shell.</p>
+      </div>
+      <div class="field" id="startup-custom" ${ui.termStartup === "custom" ? "" : "hidden"}>
+        <label><span class="label">Comando</span>
+          <input type="text" data-key="ui:termStartupCustom" value="${esc(ui.termStartupCustom)}" placeholder="ex.: claude --continue, gemini, opencode" spellcheck="false" /></label>
+      </div>
       <div class="field two">
         <label><span class="label">${t("Altura da linha")}</span>
           <input type="number" min="1" max="2" step="0.01" data-key="ui:termLineHeight" value="${ui.termLineHeight}" /></label>
@@ -401,6 +420,11 @@ export function openSettings(groups: Group[], onClose: () => void, onChange: () 
       return;
     } else if (key === "ui:termShell") {
       ui.termShell = el.value;
+    } else if (key === "ui:termStartup") {
+      ui.termStartup = el.value;
+      m.querySelector<HTMLElement>("#startup-custom")?.toggleAttribute("hidden", el.value !== "custom");
+    } else if (key === "ui:termStartupCustom") {
+      ui.termStartupCustom = el.value.trim();
     } else if (key === "prs:orgs" || key === "prs:logins") {
       const list = el.value.split(",").map((x) => x.trim()).filter(Boolean);
       if (key === "prs:orgs") settings.prs.orgs = list;

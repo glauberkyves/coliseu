@@ -287,7 +287,7 @@ export interface Transport {
   stateGet(): Promise<Config>;
   groupUpsert(group: Group): Promise<Config>;
   groupDelete(id: string): Promise<Config>;
-  termCreate(groupId: string, opts?: { cwd?: string; title?: string; account?: string }): Promise<Terminal>;
+  termCreate(groupId: string, opts?: { cwd?: string; title?: string; account?: string; start?: boolean }): Promise<Terminal>;
   termSetAccount(id: string, account: string | null): Promise<Config>;
   accountsList(): Promise<AccountsState>;
   accountSwitch(id: string): Promise<AccountsState>;
@@ -434,7 +434,7 @@ export const tauriTransport: Transport = {
   groupUpsert: (group) => invoke("group_upsert", { group }),
   groupDelete: (id) => invoke("group_delete", { id }),
   termCreate: (groupId, opts = {}) =>
-    invoke("term_create", { groupId, cwd: opts.cwd, title: opts.title, account: opts.account }),
+    invoke("term_create", { groupId, cwd: opts.cwd, title: opts.title, account: opts.account, start: opts.start }),
   termSetAccount: (id, account) => invoke("term_set_account", { id, account }),
   accountsList: () => invoke("accounts_list"),
   accountSwitch: (id) => invoke("account_switch", { id }),
@@ -673,7 +673,7 @@ function createWsTransport(): Transport {
     },
     groupUpsert: (group) => call("group_upsert", { group }),
     groupDelete: (id) => call("group_delete", { id }),
-    termCreate: (groupId, opts = {}) => call("term_create", { groupId, cwd: opts.cwd, title: opts.title, account: opts.account }),
+    termCreate: (groupId, opts = {}) => call("term_create", { groupId, cwd: opts.cwd, title: opts.title, account: opts.account, start: opts.start }),
     termSetAccount: (id, account) => call("term_set_account", { id, account }),
     accountsList: () => call("accounts_list"),
     accountSwitch: (id) => call("account_switch", { id }),
