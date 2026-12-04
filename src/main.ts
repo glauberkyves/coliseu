@@ -12,7 +12,7 @@ import "@fontsource/jetbrains-mono/700.css";
 import { loadSettings, openSettings, settings } from "./settings";
 import { openOnboarding, setupTerms, shouldOnboard } from "./onboarding";
 import { initUpdates } from "./update";
-import { accountById, accounts, initAccounts, rerenderFooter, setProjects, setUsageListener, shortName } from "./accounts";
+import { accountById, accounts, initAccounts, rerenderFooter, setProjects, setTermAccount, setUsageListener, shortName } from "./accounts";
 import { bindPrsView, initPrs, prsConfigChanged, recursoPrs, render as renderPrs, setPrGroups } from "./prs";
 import type { Terminal } from "./transport";
 import { contextLevel, esc, fmtTokens, SHELLS, WAITING_LABEL } from "./labels";
@@ -660,10 +660,11 @@ let editing = false;
 
 function renderSidebar() {
   if (MOBILE) appRefresh();
+  const ap = activePaneId();
+  setTermAccount(ap ? (term(ap)?.account ?? null) : undefined);
   if (editing || reordering) return;
   const nav = $("#groups");
   const ag = activeGroupId();
-  const ap = activePaneId();
   nav.innerHTML = cfg.groups
     .map((g, gi) => {
       const terms = cfg.terminals.filter((t) => t.groupId === g.id);
