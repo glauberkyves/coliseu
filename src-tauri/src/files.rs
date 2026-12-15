@@ -55,6 +55,46 @@ pub fn list(groups: &[Group], path: &str) -> Result<Vec<Entry>, String> {
     Ok(out)
 }
 
+const INDEX_LIMIT: usize = 100_000;
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Indexed {
+    pub path: String,
+    /// Caminho a partir da pasta do grupo, com o nome dela na frente (ex.: `coliseu/src/main.ts`).
+    pub rel: String,
+}
+
+/// Arquivos de todas as pastas dos grupos, respeitando .gitignore (mesmo fora de repositório git).
+pub fn index(groups: &[Group]) -> Vec<Indexed> {
+    let mut roots: Vec<PathBuf> = groups.iter().flat_map(|g| &g.folders).filter_map(|f| expand(f).canonicalize().ok()).collect();
+    roots.sort();
+    roots.dedup();
+    // Pasta dentro de outra já adicionada: a de fora já cobre.
+    let roots: Vec<PathBuf> = roots.iter().filter(|r| !roots.iter().any(|o| o != *r && r.starts_with(o))).cloned().collect();
+    let mut out = Vec::new();
+    for root in &roots {
+        let base = root.parent().unwrap_or(root);
+        let walk = ignore::WalkBuilder::new(root)
+            .hidden(false)
+            .require_git(false)
+            .filter_entry(|e| !SKIP.contains(&e.file_name().to_string_lossy().as_ref()) && e.file_name() != "node_modules")
+            .build();
+        for e in walk.flatten() {
+            if !e.file_type().is_some_and(|t| t.is_file()) {
+                continue;
+            }
+            let p = e.path();
+            let rel = p.strip_prefix(base).unwrap_or(p).to_string_lossy().into_owned();
+            out.push(Indexed { path: p.to_string_lossy().into_owned(), rel });
+            if out.len() >= INDEX_LIMIT {
+                return out;
+            }
+        }
+    }
+    out
+}
+
 const READ_LIMIT: u64 = 2 * 1024 * 1024;
 
 #[derive(Serialize)]

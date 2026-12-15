@@ -259,6 +259,12 @@ export interface FsEntry {
   dir: boolean;
 }
 
+export interface FsIndexed {
+  path: string;
+  /** Caminho com o nome da pasta do grupo na frente (ex.: `coliseu/src/main.ts`). */
+  rel: string;
+}
+
 export interface FsContent {
   path: string;
   text: string;
@@ -348,6 +354,8 @@ export interface Transport {
   /** Seletor de pastas do sistema (null: cancelado). */
   pickFolder(start?: string): Promise<string | null>;
   fsList(path: string): Promise<FsEntry[]>;
+  /** Todos os arquivos das pastas dos grupos (sem os ignorados pelo .gitignore). */
+  fsIndex(): Promise<FsIndexed[]>;
   fsRead(path: string): Promise<FsContent>;
   fsWrite(path: string, text: string, mtime?: number): Promise<number>;
   fsOpen(path: string): Promise<void>;
@@ -514,6 +522,7 @@ export const tauriTransport: Transport = {
     return hm && (r === hm || r.startsWith(hm + "/")) ? "~" + r.slice(hm.length) : r;
   },
   fsList: (path) => invoke("fs_list", { path }),
+  fsIndex: () => invoke("fs_index"),
   fsRead: (path) => invoke("fs_read", { path }),
   fsWrite: (path, text, mtime) => invoke("fs_write", { path, text, mtime }),
   fsOpen: (path) => invoke("fs_open", { path }),
@@ -745,6 +754,7 @@ function createWsTransport(): Transport {
     voiceSet: () => Promise.reject(t("disponível só no desktop")),
     pickFolder: () => Promise.resolve(null),
     fsList: () => Promise.reject(t("disponível só no desktop")),
+    fsIndex: () => Promise.reject(t("disponível só no desktop")),
     fsRead: () => Promise.reject(t("disponível só no desktop")),
     fsWrite: () => Promise.reject(t("disponível só no desktop")),
     fsOpen: () => Promise.reject(t("disponível só no desktop")),

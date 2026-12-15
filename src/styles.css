@@ -1876,3 +1876,28 @@ body.fx-dragging, body.fx-dragging * { cursor: grabbing !important; user-select:
 .term.drop-after { box-shadow: inset 0 -2px 0 var(--accent); }
 .group-head.drop-into { box-shadow: inset 0 -2px 0 var(--accent); }
 body.term-dragging, body.term-dragging * { cursor: grabbing !important; user-select: none; }
+
+/* =========================================================================
+   Ir para arquivo (⇧⌘O), no jeito do Go to File do WebStorm
+   ========================================================================= */
+.goto-backdrop { align-items: flex-start; padding-top: 12vh; backdrop-filter: none; background: rgba(0, 0, 0, .25); }
+.modal.goto { width: min(680px, 92vw); padding: 0; gap: 0; overflow: hidden; border-radius: 10px; }
+.goto-head { display: flex; align-items: center; gap: 8px; padding: 8px 12px 0; border-bottom: 1px solid var(--border); }
+.goto-tab { font-size: 12.5px; font-weight: 600; color: var(--text); padding: 4px 2px 7px; border-bottom: 2px solid var(--accent); margin-bottom: -1px; }
+.goto-key { margin-left: auto; font: 500 11px var(--font-mono); color: var(--muted); padding-bottom: 6px; }
+.goto-field { display: flex; align-items: center; gap: 8px; padding: 0 12px; border-bottom: 1px solid var(--border); color: var(--muted); }
+.modal .goto-field input:not([type="checkbox"]) {
+  flex: 1; min-width: 0; border: none; background: none; box-shadow: none; border-radius: 0;
+  padding: 11px 0; font-size: 14px; color: var(--text);
+}
+.goto-list { max-height: min(440px, 56vh); overflow-y: auto; padding: 4px 0; }
+.goto-list:empty { display: none; }
+.goto-row { display: flex; align-items: center; gap: 8px; height: 26px; padding: 0 12px; cursor: pointer; white-space: nowrap; color: var(--text-2); }
+.goto-row svg { flex: none; color: var(--muted); }
+.goto-row.sel { background: var(--accent-soft); box-shadow: inset 2px 0 var(--accent); }
+.goto-row.sel svg { color: var(--accent); }
+.goto-name { color: var(--text); font-size: 13px; flex: none; }
+.goto-dir { color: var(--muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.goto-row b { font-weight: inherit; color: var(--accent); text-decoration: underline; text-underline-offset: 2px; }
+.goto-empty { display: flex; align-items: center; gap: 8px; padding: 14px 12px; color: var(--muted); font-size: 12.5px; }
+.goto-foot { padding: 6px 12px; border-top: 1px solid var(--border); font-size: 11px; color: var(--muted); background: var(--surface); }

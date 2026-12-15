@@ -197,6 +197,7 @@ any time in the settings (connected phones need the new link).
 | `Ctrl+Shift+C` / `Ctrl+Shift+V` | Copy / paste |
 | `Ctrl+Shift+P` | Pull requests ⇄ terminals |
 | `Ctrl+Shift+B` / `Cmd+B` (macOS) | Open / close the files panel |
+| `Ctrl+Shift+O` / `Shift+Cmd+O` (macOS) | Go to file: search by name in the groups' folders and open it in the viewer |
 | `←` / `→` (image or video open) | Previous / next media in the same folder |
 | `Ctrl+PageUp` / `Ctrl+PageDown` | Previous / next tab |
 | `Ctrl+Tab` / `Ctrl+Shift+Tab` | Next / previous tab in the group; in a group with a single tab, goes back to the previously used terminal (even in another group) |

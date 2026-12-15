@@ -828,6 +828,13 @@ fn fs_watch(app: AppHandle, st: State<AppState>, dirs: Vec<String>) {
     vigia::definir(&app, &groups, &dirs);
 }
 
+/// Todos os arquivos das pastas dos grupos (sem o que o .gitignore ignora), para o "Ir para arquivo".
+#[tauri::command]
+async fn fs_index(st: State<'_, AppState>) -> Res<Vec<files::Indexed>> {
+    let groups = st.cfg.lock().groups.clone();
+    tauri::async_runtime::spawn_blocking(move || files::index(&groups)).await.map_err(err)
+}
+
 #[tauri::command]
 fn fs_list(st: State<AppState>, path: String) -> Res<Vec<files::Entry>> {
     let groups = st.cfg.lock().groups.clone();
@@ -1378,6 +1385,7 @@ pub fn run() {
             setup_projects,
             voice_set,
             fs_list,
+            fs_index,
             fs_watch,
             fs_read,
             fs_write,

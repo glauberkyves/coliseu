@@ -34,6 +34,7 @@ import { ativo, ativos, atalhoDe, iniciarRecursos, ligado, MOBILE, registrar, ty
 import { previousTerm, touchRecent } from "./recent";
 import { recursoVoz } from "./voz-ui";
 import { escolher } from "./dialogos";
+import { initGoto } from "./goto";
 import { currentLang, localized, onLangChange, t } from "./i18n";
 import { applyStaticTexts } from "./static-texts";
 
@@ -1926,6 +1927,7 @@ async function boot() {
   };
   initSidebarResize();
   if (!MOBILE) {
+    initGoto(openFile);
     initFiles({
       groups: () => cfg.groups,
       activeGroupId,
