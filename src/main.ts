@@ -1948,7 +1948,8 @@ async function boot() {
       },
       newTerminalAt: (gid, cwd) =>
         void api
-          .termCreate(gid, { cwd, start: true })
+          // Aberto pela árvore de arquivos: a aba leva o nome da pasta.
+          .termCreate(gid, { cwd, title: cwd.split(/[\\/]/).filter(Boolean).pop(), start: true })
           .then((t) => placeTerminal(t, gid))
           .catch((e) => toast(t("Erro ao criar terminal: {error}", { error: String(e) }))),
       contextMenu,
